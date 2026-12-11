@@ -446,7 +446,15 @@ class _ComposeEditorState extends State<ComposeEditor> {
     // A line started with Enter sits right under the one before it, as a
     // wrapped line does: no space of its own above or below.
     final single = standardBlockComponentConfiguration.copyWith(padding: (_) => EdgeInsets.zero);
+    // The editor puts its padding around every line started with Enter, not
+    // around the page: only the sides go there. The space above the first
+    // line and below the last is the page's own (the header and footer).
+    final sides = EdgeInsets.symmetric(horizontal: look != null ? 16 : 4);
     final words = TextStyleConfiguration(
+      // Every line is the same height, the first and last of a paragraph
+      // too, so Enter and a wrapped line are spaced alike.
+      applyHeightToFirstAscent: true,
+      applyHeightToLastDescent: true,
       text: text.bodyLarge!.copyWith(fontSize: look != null ? 16 : (widget.touch ? 17 : 15), height: 1.5, color: scheme.onSurface),
       bold: const TextStyle(fontWeight: FontWeight.w700),
       href: TextStyle(color: scheme.primary, decoration: TextDecoration.underline),
@@ -456,7 +464,7 @@ class _ComposeEditorState extends State<ComposeEditor> {
     // is told which it is, so a phone gets its own cursor handles.
     final style = widget.touch
         ? EditorStyle.mobile(
-            padding: look != null ? const EdgeInsets.fromLTRB(16, 12, 16, 12) : const EdgeInsets.fromLTRB(4, 8, 4, 12),
+            padding: sides,
             textSpanDecorator: look != null ? _spans : null,
             cursorColor: scheme.primary,
             dragHandleColor: scheme.primary,
@@ -465,7 +473,7 @@ class _ComposeEditorState extends State<ComposeEditor> {
             textScaleFactor: scale,
           )
         : EditorStyle.desktop(
-            padding: look != null ? const EdgeInsets.fromLTRB(16, 12, 16, 12) : const EdgeInsets.fromLTRB(4, 8, 4, 12),
+            padding: sides,
             cursorColor: scheme.primary,
             selectionColor: scheme.primary.withValues(alpha: 0.22),
             textStyleConfiguration: words,
@@ -477,6 +485,8 @@ class _ComposeEditorState extends State<ComposeEditor> {
       editorStyle: style,
       autoFocus: widget.autoFocus,
       focusNode: widget.focusNode,
+      header: SizedBox(height: look != null ? 12 : 8),
+      footer: const SizedBox(height: 12),
       // In the new look "Compose email" is the one hint; the editor's own
       // ("Enter a / to insert a block") stays out of its way.
       blockComponentBuilders: look == null
