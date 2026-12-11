@@ -1,0 +1,7 @@
+/.gradle
+/build
+/app/build
+/local.properties
+# Copied in by tool/tv_make.sh from the phone app, so there is one copy of each.
+/app/src/main/assets/GoogleSans.ttf
+/app/src/main/res/mipmap-*/

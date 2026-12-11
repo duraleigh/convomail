@@ -377,6 +377,64 @@ final class Google
         return $out;
     }
 
+    /**
+     * What is on the owner's calendar between two moments: every calendar
+     * they have ticked in Google Calendar, as the Schedule card reads them.
+     * A cancelled event is left out.
+     *
+     * \return list<array{uid: string, title: string, start: int, end: ?int, allDay: bool, where: string}>
+     */
+    public function calendarDay(int $accountId, int $from, int $to): array
+    {
+        $token = $this->accessToken($accountId);
+        $base = 'https://www.googleapis.com/calendar/v3';
+        $calendars = [];
+        $page = null;
+        do {
+            $list = $this->call('GET', $base . '/users/me/calendarList?' . http_build_query(['minAccessRole' => 'reader', 'maxResults' => 250] + ($page === null ? [] : ['pageToken' => $page])), $token);
+            foreach (is_array($list['items'] ?? null) ? $list['items'] : [] as $c) {
+                if (is_array($c) && ($c['selected'] ?? false) === true && ($c['deleted'] ?? false) !== true && is_string($c['id'] ?? null)) {
+                    $calendars[] = $c['id'];
+                }
+            }
+            $page = is_string($list['nextPageToken'] ?? null) ? $list['nextPageToken'] : null;
+        } while ($page !== null && count($calendars) < 250);
+        $moment = static function (mixed $m): ?int {
+            if (!is_array($m)) {
+                return null;
+            }
+            $t = strtotime((string) ($m['dateTime'] ?? ($m['date'] ?? '')));
+            return $t === false ? null : $t;
+        };
+        $out = [];
+        foreach ($calendars as $id) {
+            $page = null;
+            do {
+                $got = $this->call('GET', $base . '/calendars/' . rawurlencode($id) . '/events?' . http_build_query(['timeMin' => gmdate('Y-m-d\TH:i:s\Z', $from), 'timeMax' => gmdate('Y-m-d\TH:i:s\Z', $to), 'singleEvents' => 'true', 'showDeleted' => 'false', 'orderBy' => 'startTime', 'maxResults' => 250] + ($page === null ? [] : ['pageToken' => $page])), $token);
+                foreach (is_array($got['items'] ?? null) ? $got['items'] : [] as $e) {
+                    if (!is_array($e) || ($e['status'] ?? '') === 'cancelled' || !is_array($e['start'] ?? null)) {
+                        continue;
+                    }
+                    $start = $moment($e['start']);
+                    if ($start === null) {
+                        continue;
+                    }
+                    $title = trim((string) ($e['summary'] ?? ''));
+                    $out[] = [
+                        'uid' => (string) ($e['iCalUID'] ?? ($e['id'] ?? '')),
+                        'title' => $title === '' ? '(No title)' : mb_substr($title, 0, 200),
+                        'start' => $start,
+                        'end' => $moment($e['end'] ?? null),
+                        'allDay' => isset($e['start']['date']),
+                        'where' => mb_substr(trim((string) preg_replace('~\s+~', ' ', (string) ($e['location'] ?? ''))), 0, 120),
+                    ];
+                }
+                $page = is_string($got['nextPageToken'] ?? null) ? $got['nextPageToken'] : null;
+            } while ($page !== null && count($out) < 500);
+        }
+        return $out;
+    }
+
     /** @return array<string, mixed> */
     private function call(string $method, string $url, string $accessToken, ?string $body = null): array
     {

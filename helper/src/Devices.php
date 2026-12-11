@@ -48,7 +48,7 @@ final class Devices
             $secret = Crypto::token(32);
             $id = $db->insert('devices', [
                 'name' => mb_substr(trim($name) === '' ? 'Device' : trim($name), 0, 100),
-                'kind' => in_array($kind, ['windows', 'android'], true) ? $kind : 'other',
+                'kind' => in_array($kind, ['windows', 'android', 'tv'], true) ? $kind : 'other',
                 'token_hash' => self::hash($secret),
                 'created' => $this->store->now(),
                 'last_seen' => $this->store->now(),

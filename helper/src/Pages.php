@@ -130,7 +130,7 @@ final class Pages
             if ((int) $d['revoked'] === 1) {
                 continue;
             }
-            $kind = ['windows' => 'Windows PC', 'android' => 'Android phone'][(string) $d['kind']] ?? 'Device';
+            $kind = ['windows' => 'Windows PC', 'android' => 'Android phone', 'tv' => 'TV screensaver'][(string) $d['kind']] ?? 'Device';
             $rows .= '<tr><td>' . $e((string) $d['name']) . '</td><td>' . $kind . ((string) $d['kind'] === 'android' ? ((int) ($d['alerts'] ?? 0) === 1 ? ((int) ($d['ring'] ?? 1) === 1 ? ' · rings' : ' · silent') : ' · no alerts yet') : '') . '</td><td>' . $ago((int) $d['last_seen'], $now) . '</td><td>'
                 . '<form method="post" action="/devices/signout" class="inline">' . $csrf . '<input type="hidden" name="id" value="' . (int) $d['id'] . '"><button class="bad" type="submit" style="margin:0;padding:4px 12px">Sign out</button></form></td></tr>';
         }

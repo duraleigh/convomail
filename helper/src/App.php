@@ -123,6 +123,7 @@ final class App
             return match (true) {
                 str_starts_with($r->path, '/api/') => $this->api($r),
                 $r->path === '/hook/gmail' => $this->hook($r),
+                $r->path === '/tv' || str_starts_with($r->path, '/tv/') => $this->tv($r),
                 default => $this->pages($r),
             };
         } catch (InvalidArgumentException $e) {
@@ -485,6 +486,42 @@ final class App
         return new Response(204);
     }
 
+    // ---- the TV page ------------------------------------------------------------------------------
+
+    public function tvPage(): Tv
+    {
+        return new Tv($this->store(), $this->readings(), $this->google());
+    }
+
+    /**
+     * The Précis page for a television. Only a joined device may open it:
+     * it shows its key as a cookie the TV app sets (or as a device does on
+     * every call). The page is never kept by a browser or shown to a
+     * search engine.
+     */
+    private function tv(Request $r): Response
+    {
+        $headers = ['Cache-Control' => 'no-store', 'X-Robots-Tag' => 'noindex', 'Referrer-Policy' => 'no-referrer'];
+        $token = $r->deviceToken();
+        if ($token === null && preg_match('~(?:^|;\s*)precis_tv=([^;\s]+)~', $r->headers['cookie'] ?? '', $m) === 1) {
+            $token = rawurldecode($m[1]);
+        }
+        if ($this->devices()->check($token) === null) {
+            return new Response(403, $r->path === '/tv' ? Pages::message('Précis', 'This TV is not joined to Précis.') : '{"error":"This TV is not joined to Précis."}', $headers + ['Content-Type' => $r->path === '/tv' ? 'text/html; charset=utf-8' : 'application/json; charset=utf-8']);
+        }
+        if ($r->method !== 'GET') {
+            return new Response(405, '', $headers);
+        }
+        if ($r->path === '/tv') {
+            return new Response(200, Tv::shell(), $headers + ['Content-Type' => 'text/html; charset=utf-8', 'Content-Security-Policy' => "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; font-src 'self'; frame-ancestors 'none'"]);
+        }
+        if ($r->path === '/tv/part') {
+            $part = Response::json($this->tvPage()->part());
+            return new Response(200, $part->body, $headers + $part->headers);
+        }
+        return new Response(404, '', $headers);
+    }
+
     // ---- devices ---------------------------------------------------------------------------------
 
     private function api(Request $r): Response
@@ -513,6 +550,10 @@ final class App
         $device = $devices->check($r->deviceToken());
         if ($device === null) {
             return Response::error('This device is not signed in to the helper.', 401);
+        }
+        // A TV is given the TV page and nothing else: no mail, no changes.
+        if ($device['kind'] === 'tv') {
+            return Response::error('This device only shows the TV page.', 403);
         }
         $id = (int) $device['id'];
         $sync = new Sync($store, $this->sorter());

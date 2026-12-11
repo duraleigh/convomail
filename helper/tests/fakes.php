@@ -38,6 +38,10 @@ final class FakeGoogle implements \Precis\Http
     public bool $refuseServiceAccount = false;
     public int $serviceTokens = 0;
 
+    /** @var array<string, array{selected: bool, events: list<array<string, mixed>>}> calendars, by id, as Google Calendar keeps them */
+    public array $calendars = [];
+    public bool $refuseCalendar = false;
+
     /** @var list<string> every address called, for checks that count calls */
     public array $calls = [];
     private int $next = 1;
@@ -151,6 +155,25 @@ final class FakeGoogle implements \Precis\Http
         }
         if (!str_starts_with($headers['Authorization'] ?? '', 'Bearer access-')) {
             return $json(['error' => ['message' => 'no pass']], 401);
+        }
+        if (str_starts_with($path, '/calendar/v3/')) {
+            if ($this->refuseCalendar) {
+                return $json(['error' => ['message' => 'not now']], 503);
+            }
+            if ($path === '/calendar/v3/users/me/calendarList') {
+                return $json(['items' => array_map(fn (string $id): array => ['id' => $id, 'summary' => $id, 'selected' => $this->calendars[$id]['selected'], 'accessRole' => 'owner'], array_keys($this->calendars))]);
+            }
+            if (preg_match('~^/calendar/v3/calendars/(.+)/events$~', $path, $m) === 1) {
+                $from = strtotime((string) ($q['timeMin'] ?? ''));
+                $to = strtotime((string) ($q['timeMax'] ?? ''));
+                $in = array_values(array_filter($this->calendars[rawurldecode($m[1])]['events'] ?? [], static function (array $e) use ($from, $to): bool {
+                    $start = strtotime((string) ($e['start']['dateTime'] ?? $e['start']['date'] ?? ''));
+                    $end = strtotime((string) ($e['end']['dateTime'] ?? $e['end']['date'] ?? '')) ?: $start + 1;
+                    return $start < $to && $end > $from;
+                }));
+                return $json(['items' => $in]);
+            }
+            return $json(['error' => ['message' => 'unknown address']], 400);
         }
         $rest = substr($path, strlen('/gmail/v1/users/me/'));
         if ($rest === 'profile') {
