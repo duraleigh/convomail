@@ -12,9 +12,11 @@ import '../../../platform/mailto_registration.dart';
 import '../../../platform/windows_integration.dart';
 import '../../../sync/notification_center.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/grouped_list.dart';
 import 'accounts_section.dart' show accountsStreamProvider;
 import 'alerts_section.dart';
+import 'set_parts.dart';
 
 /// Settings → Notifications (spec 4.17, 4.18): the global switch, badge
 /// scope (People only by default), and per-account mute. Toast delivery
@@ -41,7 +43,7 @@ class NotificationsDetail extends ConsumerWidget {
           children: [
             SwitchListTile(
               key: const ValueKey('notifications-enabled'),
-              secondary: Icon(Icons.notifications_active_outlined, color: scheme.primary),
+              secondary: const SetIcon(Icons.notifications_active_outlined, primary: true),
               title: const Text('Notify me about new mail'),
               subtitle: const Text('Windows alerts for messages from people.'),
               value: settings.notificationsEnabled,
@@ -49,7 +51,7 @@ class NotificationsDetail extends ConsumerWidget {
             ),
             SwitchListTile(
               key: const ValueKey('badge-include-feeds'),
-              secondary: Icon(Icons.rss_feed_rounded, color: scheme.primary),
+              secondary: const SetIcon(Icons.rss_feed_rounded, primary: true),
               title: const Text('Feed and Noise count toward the badge'),
               subtitle: const Text('Off: the unread badge counts Chats only. One sender in Feed or Noise can still be counted from its row.'),
               value: settings.badgeIncludeFeeds,
@@ -59,7 +61,7 @@ class NotificationsDetail extends ConsumerWidget {
         ),
         if (pc && accounts.isNotEmpty) ...[
           const SizedBox(height: AppSpace.xl),
-          Text('Per account', style: text.labelSmall!.copyWith(letterSpacing: 1)),
+          const SetLabel('Per account'),
           const SizedBox(height: AppSpace.sm),
           GroupedList(
             children: [
@@ -76,13 +78,13 @@ class NotificationsDetail extends ConsumerWidget {
         ],
         if (pc) ...[
         const SizedBox(height: AppSpace.xl),
-        Text('Windows', style: text.labelSmall!.copyWith(letterSpacing: 1)),
+        const SetLabel('Windows'),
         const SizedBox(height: AppSpace.sm),
         GroupedList(
           children: [
             SwitchListTile(
               key: const ValueKey('show-badge'),
-              secondary: Icon(Icons.filter_9_plus_outlined, color: scheme.primary),
+              secondary: const SetIcon(Icons.filter_9_plus_outlined, primary: true),
               title: const Text('Number on the taskbar icon'),
               subtitle: const Text('How many emails need you, the same number Focus shows. (With the assistant off: unread mail.) Off hides it entirely.'),
               value: settings.showBadge,
@@ -90,7 +92,7 @@ class NotificationsDetail extends ConsumerWidget {
             ),
             SwitchListTile(
               key: const ValueKey('close-to-tray'),
-              secondary: Icon(Icons.minimize_rounded, color: scheme.primary),
+              secondary: const SetIcon(Icons.minimize_rounded, primary: true),
               title: const Text('Keep running in the tray when the window is closed'),
               subtitle: const Text('Mail keeps syncing and notifications keep arriving. Quit from the tray icon.'),
               value: settings.closeToTray,
@@ -98,14 +100,14 @@ class NotificationsDetail extends ConsumerWidget {
             ),
             SwitchListTile(
               key: const ValueKey('launch-at-login'),
-              secondary: Icon(Icons.power_settings_new_rounded, color: scheme.primary),
+              secondary: const SetIcon(Icons.power_settings_new_rounded, primary: true),
               title: const Text('Start with Windows'),
               subtitle: const Text('Starts minimized to the tray when you sign in.'),
               value: settings.launchAtLogin,
               onChanged: n.setLaunchAtLogin,
             ),
             ListTile(
-              leading: Icon(Icons.notification_add_outlined, color: scheme.primary),
+              leading: const SetIcon(Icons.notification_add_outlined, primary: true),
               title: const Text('Send a test notification'),
               onTap: () => ref.read(notificationSinkProvider).show(OutgoingNotification(id: 'test:${DateTime.now().millisecondsSinceEpoch}', title: 'Précis', body: 'Notifications are working.')),
             ),
@@ -144,7 +146,7 @@ class _DefaultAppDetailState extends ConsumerState<DefaultAppDetail> {
         GroupedList(
           children: [
             ListTile(
-              leading: Icon(registered ? Icons.check_circle_outline_rounded : Icons.radio_button_unchecked_rounded, color: registered ? scheme.primary : scheme.onSurfaceVariant),
+              leading: SetIcon(registered ? Icons.check_circle_outline_rounded : Icons.radio_button_unchecked_rounded, color: registered ? scheme.primary : scheme.onSurfaceVariant),
               title: Text(registered ? 'Registered as an email handler' : 'Not registered yet'),
               subtitle: Text(registered
                   ? 'Précis appears under Windows Settings → Apps → Default apps → Email. Links such as mailto: open the composer once you pick it there.'
@@ -164,7 +166,7 @@ class _DefaultAppDetailState extends ConsumerState<DefaultAppDetail> {
               ),
             ),
             ListTile(
-              leading: Icon(Icons.open_in_new_rounded, color: scheme.primary),
+              leading: const SetIcon(Icons.open_in_new_rounded, primary: true),
               title: const Text('Open Windows default apps'),
               subtitle: const Text('Choose Précis under Email.'),
               onTap: () => launchUrl(Uri.parse('ms-settings:defaultapps')),
@@ -248,12 +250,12 @@ class _AboutDetailState extends ConsumerState<AboutDetail> {
             ListTile(
               leading: Image.asset('assets/logo.png', width: 36, height: 36, filterQuality: FilterQuality.medium),
               title: const Text('Précis'),
-              subtitle: const Text('Version $appVersion (build $appBuild) · Windows'),
+              subtitle: Text('Version $appVersion (build $appBuild) · ${Platform.isAndroid ? 'Android' : 'Windows'}'),
             ),
           ],
         ),
         const SizedBox(height: AppSpace.xl),
-        Text('UPDATES', style: text.labelSmall!.copyWith(letterSpacing: 1)),
+        const SetLabel('UPDATES'),
         const SizedBox(height: AppSpace.sm),
         GroupedList(
           children: [
@@ -273,7 +275,7 @@ class _AboutDetailState extends ConsumerState<AboutDetail> {
                   FilledButton.tonalIcon(
                     key: const ValueKey('check-updates'),
                     onPressed: _checking ? null : _check,
-                    icon: _checking ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.system_update_alt_rounded),
+                    icon: _checking ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const AppIcon(Icons.system_update_alt_rounded),
                     label: const Text('Check for updates'),
                   ),
                   const SizedBox(width: AppSpace.md),
@@ -300,12 +302,12 @@ class _AboutDetailState extends ConsumerState<AboutDetail> {
         const SizedBox(height: AppSpace.sm),
         Text('There is no automatic download or telemetry. The feed is a small JSON file with "version", "url" and optional "notes". Nothing is checked until you press the button.', style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant)),
         const SizedBox(height: AppSpace.xl),
-        Text('DIAGNOSTICS', style: text.labelSmall!.copyWith(letterSpacing: 1)),
+        const SetLabel('DIAGNOSTICS'),
         const SizedBox(height: AppSpace.sm),
         GroupedList(
           children: [
             ListTile(
-              leading: Icon(Icons.bug_report_outlined, color: scheme.primary),
+              leading: const SetIcon(Icons.bug_report_outlined, primary: true),
               title: const Text('Local error log'),
               subtitle: Text(log == null ? 'Not available in this build.' : '${log.dir.path}\n${_sizeLabel(_logBytes)} · kept ${log.keepDays} days · exceptions and stack traces only, never message content'),
               isThreeLine: log != null,
@@ -320,7 +322,7 @@ class _AboutDetailState extends ConsumerState<AboutDetail> {
                         await log.dir.create(recursive: true);
                         await Process.start('explorer.exe', [log.dir.path], mode: ProcessStartMode.detached);
                       },
-                      icon: const Icon(Icons.folder_open_rounded),
+                      icon: const AppIcon(Icons.folder_open_rounded),
                       label: const Text('Open log folder'),
                     ),
                     const SizedBox(width: AppSpace.md),
@@ -329,7 +331,7 @@ class _AboutDetailState extends ConsumerState<AboutDetail> {
                         await log.clear();
                         await _refreshLogSize();
                       },
-                      icon: const Icon(Icons.delete_outline_rounded),
+                      icon: const AppIcon(Icons.delete_outline_rounded),
                       label: const Text('Clear logs'),
                     ),
                   ],

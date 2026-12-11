@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/layout.dart';
+import '../phone/phone_parts.dart';
 
 /// Two panes side by side with a draggable divider. The left pane has a
 /// fixed, user-adjustable width clamped to [minLeft]..[maxLeft]; the right
@@ -19,7 +20,12 @@ class SplitPane extends ConsumerStatefulWidget {
     this.compact = false,
     this.detailOpen = false,
     this.onCloseDetail,
+    this.detailOwnsBar = false,
   });
+
+  /// On a phone: the open page draws its own top bar (with the back arrow
+  /// it is handed through [PhoneBack]); otherwise a plain one is drawn.
+  final bool detailOwnsBar;
 
   /// The phone layout: the left pane fills the screen until something is
   /// open ([detailOpen]); then the right pane does, with a way back.
@@ -90,18 +96,17 @@ class _SplitPaneState extends ConsumerState<SplitPane> {
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop) widget.onCloseDetail?.call();
         },
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(4, 2, 4, 0),
-                child: IconButton(key: const ValueKey('compact-back'), tooltip: 'Back', icon: const Icon(Icons.arrow_back_rounded), onPressed: widget.onCloseDetail),
-              ),
-            ),
-            Expanded(child: widget.right),
-          ],
+        child: PhoneBack(
+          onBack: widget.onCloseDetail,
+          child: widget.detailOwnsBar
+              ? widget.right
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    PhoneAppBar(onBack: widget.onCloseDetail, backKey: phoneBackKey),
+                    Expanded(child: widget.right),
+                  ],
+                ),
         ),
       );
     }

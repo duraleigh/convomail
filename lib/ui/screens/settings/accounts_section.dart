@@ -7,10 +7,13 @@ import '../../../store/database.dart';
 import '../../../store/sync_queries.dart';
 import '../../../sync/sync_controller.dart';
 import '../../../sync/sync_engine.dart';
+import '../../theme/phone_theme.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/grouped_list.dart';
 import '../../widgets/tonal_avatar.dart';
 import '../../widgets/wavy_progress.dart';
+import 'set_parts.dart';
 import 'signatures_section.dart';
 
 final accountsStreamProvider = StreamProvider<List<Account>>((ref) => ref.watch(databaseProvider).watchAccounts());
@@ -65,7 +68,7 @@ class _AccountsDetailState extends ConsumerState<AccountsDetail> {
             alignment: Alignment.centerLeft,
             child: FilledButton.tonalIcon(
               onPressed: () => setState(() => _adding = true),
-              icon: const Icon(Icons.add_rounded),
+              icon: const AppIcon(Icons.add_rounded),
               label: const Text('Add account'),
             ),
           )
@@ -87,6 +90,41 @@ class _AccountTile extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final (label, color) = _statusLine(scheme);
+    if (PhoneLook.of(context) != null) {
+      // On the phone: the address and its switch, then what can be done with it.
+      final working = status?.phase == SyncPhase.syncingFolder || status?.phase == SyncPhase.connecting || status?.phase == SyncPhase.listingFolders;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ListTile(
+            leading: TonalAvatar(identityKey: account.email, name: account.displayName.isEmpty ? account.email : account.displayName, size: 40),
+            title: Text(account.email, maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: color)),
+            trailing: Tooltip(
+              message: account.enabled ? 'Pause syncing' : 'Resume syncing',
+              child: Switch(key: ValueKey('account-enabled-${account.id}'), value: account.enabled, onChanged: (v) => ref.read(databaseProvider).setAccountEnabled(account.id, v)),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 4, 8),
+            child: Row(
+              children: [
+                FilledButton.tonalIcon(
+                  style: FilledButton.styleFrom(minimumSize: const Size(0, 32), padding: const EdgeInsets.symmetric(horizontal: 14), textStyle: text.labelLarge!.copyWith(fontSize: 13)),
+                  onPressed: working ? null : () => ref.read(syncControllerProvider).restartAccount(account.id),
+                  icon: working ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const AppIcon(Icons.sync_rounded, size: 18),
+                  label: const Text('Sync now'),
+                ),
+                const Spacer(),
+                IconButton(tooltip: 'Move up', icon: const AppIcon(Icons.arrow_upward_rounded), onPressed: () => ref.read(databaseProvider).moveAccount(account.id, -1)),
+                IconButton(tooltip: 'Move down', icon: const AppIcon(Icons.arrow_downward_rounded), onPressed: () => ref.read(databaseProvider).moveAccount(account.id, 1)),
+                IconButton(tooltip: 'Remove account', icon: AppIcon(Icons.delete_outline_rounded, color: scheme.error), onPressed: () => _confirmRemove(context, ref)),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
     return ListTile(
       leading: TonalAvatar(identityKey: account.email, name: account.displayName.isEmpty ? account.email : account.displayName, size: 40),
       title: Text(account.email),
@@ -96,8 +134,8 @@ class _AccountTile extends ConsumerWidget {
         children: [
           if (status?.phase == SyncPhase.syncingFolder || status?.phase == SyncPhase.connecting || status?.phase == SyncPhase.listingFolders)
             const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5)),
-          IconButton(tooltip: 'Move up', visualDensity: VisualDensity.compact, icon: const Icon(Icons.keyboard_arrow_up_rounded), onPressed: () => ref.read(databaseProvider).moveAccount(account.id, -1)),
-          IconButton(tooltip: 'Move down', visualDensity: VisualDensity.compact, icon: const Icon(Icons.keyboard_arrow_down_rounded), onPressed: () => ref.read(databaseProvider).moveAccount(account.id, 1)),
+          IconButton(tooltip: 'Move up', visualDensity: VisualDensity.compact, icon: const AppIcon(Icons.keyboard_arrow_up_rounded), onPressed: () => ref.read(databaseProvider).moveAccount(account.id, -1)),
+          IconButton(tooltip: 'Move down', visualDensity: VisualDensity.compact, icon: const AppIcon(Icons.keyboard_arrow_down_rounded), onPressed: () => ref.read(databaseProvider).moveAccount(account.id, 1)),
           Tooltip(
             message: account.enabled ? 'Pause syncing' : 'Resume syncing',
             child: Switch(key: ValueKey('account-enabled-${account.id}'), value: account.enabled, onChanged: (v) => ref.read(databaseProvider).setAccountEnabled(account.id, v)),
@@ -105,12 +143,12 @@ class _AccountTile extends ConsumerWidget {
           if (status == null || status?.phase == SyncPhase.error || status?.phase == SyncPhase.stopped)
             IconButton(
               tooltip: 'Sync now',
-              icon: const Icon(Icons.sync_rounded),
+              icon: const AppIcon(Icons.sync_rounded),
               onPressed: () => ref.read(syncControllerProvider).restartAccount(account.id),
             ),
           IconButton(
             tooltip: 'Remove account',
-            icon: const Icon(Icons.delete_outline_rounded),
+            icon: const AppIcon(Icons.delete_outline_rounded),
             onPressed: () => _confirmRemove(context, ref),
           ),
         ],
@@ -139,7 +177,7 @@ class _AccountTile extends ConsumerWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Remove account?'),
-        content: Text('${account.email} and its cached mail are removed from this computer. Nothing changes on the server.'),
+        content: Text('${account.email} and its cached mail are removed from this ${deviceWord() == 'phone' ? 'phone' : 'computer'}. Nothing changes on the server.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Remove')),
@@ -259,7 +297,7 @@ class _AddAccountPanelState extends ConsumerState<_AddAccountPanel> {
             Row(
               children: [
                 Expanded(child: Text('Add account', style: text.titleMedium)),
-                IconButton(tooltip: 'Cancel', onPressed: _busy ? null : widget.onClose, icon: const Icon(Icons.close_rounded)),
+                IconButton(tooltip: 'Cancel', onPressed: _busy ? null : widget.onClose, icon: const AppIcon(Icons.close_rounded)),
               ],
             ),
             const SizedBox(height: AppSpace.md),
@@ -289,7 +327,7 @@ class _AddAccountPanelState extends ConsumerState<_AddAccountPanel> {
                       labelText: _proposal?.profile?.appPasswordHelp != null ? 'App password' : 'Password',
                       suffixIcon: IconButton(
                         tooltip: _obscure ? 'Show' : 'Hide',
-                        icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                        icon: AppIcon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
                         onPressed: () => setState(() => _obscure = !_obscure),
                       ),
                     ),
@@ -309,7 +347,7 @@ class _AddAccountPanelState extends ConsumerState<_AddAccountPanel> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.key_outlined, size: 18, color: scheme.onPrimaryContainer),
+                    AppIcon(Icons.key_outlined, size: 18, color: scheme.onPrimaryContainer),
                     const SizedBox(width: AppSpace.sm),
                     Expanded(child: Text(help, style: text.bodySmall!.copyWith(color: scheme.onPrimaryContainer))),
                   ],
@@ -319,7 +357,7 @@ class _AddAccountPanelState extends ConsumerState<_AddAccountPanel> {
             const SizedBox(height: AppSpace.md),
             TextButton.icon(
               onPressed: _busy ? null : () => setState(() => _advanced = !_advanced),
-              icon: Icon(_advanced ? Icons.expand_less_rounded : Icons.expand_more_rounded),
+              icon: AppIcon(_advanced ? Icons.expand_less_rounded : Icons.expand_more_rounded),
               label: Text(_advanced ? 'Hide server settings' : 'Server settings'),
             ),
             if (_advanced)
@@ -344,7 +382,7 @@ class _AddAccountPanelState extends ConsumerState<_AddAccountPanel> {
               const SizedBox(height: AppSpace.sm),
               Text('Connecting to ${_effectiveProposal().imap.host}…', style: text.bodySmall),
             ] else
-              FilledButton.icon(onPressed: _connect, icon: const Icon(Icons.login_rounded), label: const Text('Connect')),
+              FilledButton.icon(onPressed: _connect, icon: const AppIcon(Icons.login_rounded), label: const Text('Connect')),
           ],
         ),
       ),

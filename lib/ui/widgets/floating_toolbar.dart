@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'app_icon.dart';
 
 /// Material 3 Expressive floating toolbar (vibrant variant).
 ///
@@ -58,7 +59,7 @@ class ToolbarAction extends StatelessWidget {
         backgroundColor: active ? scheme.primary.withValues(alpha: 0.18) : null,
         shape: active ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)) : const CircleBorder(),
       ),
-      icon: Icon(icon),
+      icon: AppIcon(icon),
     );
   }
 }

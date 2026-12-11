@@ -5,7 +5,9 @@ import '../../../../app/compose_state.dart';
 import '../../../../store/compose_queries.dart';
 import '../../../../store/database.dart';
 import '../../../../store/people_queries.dart';
+import '../../../theme/phone_theme.dart';
 import '../../../theme/tokens.dart';
+import '../../../widgets/app_icon.dart';
 import 'compose_form.dart';
 
 bool _autoReplied = false;
@@ -40,6 +42,21 @@ class ReplyComposer extends ConsumerWidget {
         _ => 'Reply to ${row.title}',
       };
       final subtitle = original == null ? '' : (original.subject.isEmpty ? '(no subject)' : original.subject);
+      final look = PhoneLook.of(context);
+      if (look != null) {
+        // Gmail's reply page: flat, with its own top bar.
+        return ColoredBox(
+          color: look.row,
+          child: ComposeForm(
+            key: ValueKey('reply-${request.hashCode}'),
+            request: request,
+            compact: true,
+            fill: fill,
+            existingDraft: draft != null && draft.kind == request.kind ? draft : null,
+            onClose: () => ref.read(replyRequestProvider.notifier).close(),
+          ),
+        );
+      }
       return Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
         child: Material(
@@ -61,7 +78,7 @@ class ReplyComposer extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(16, 10, 8, 2),
               child: Row(
                 children: [
-                  Icon(request.isForward ? Icons.forward_rounded : Icons.reply_rounded, size: 20, color: scheme.primary),
+                  AppIcon(request.isForward ? Icons.forward_rounded : Icons.reply_rounded, size: 20, color: scheme.primary),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -71,7 +88,7 @@ class ReplyComposer extends ConsumerWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  IconButton(tooltip: 'Close (Esc)', onPressed: () => ref.read(replyRequestProvider.notifier).close(), icon: const Icon(Icons.close_rounded, size: 20)),
+                  IconButton(tooltip: 'Close (Esc)', onPressed: () => ref.read(replyRequestProvider.notifier).close(), icon: const AppIcon(Icons.close_rounded, size: 20)),
                 ],
               ),
             ),
@@ -110,8 +127,9 @@ class ReplyComposer extends ConsumerWidget {
       }
     }
 
+    final gmail = PhoneLook.of(context) != null;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+      padding: gmail ? const EdgeInsets.fromLTRB(16, 16, 16, 16) : const EdgeInsets.fromLTRB(12, 8, 12, 12),
       child: Row(
         children: [
           Expanded(
@@ -128,7 +146,7 @@ class ReplyComposer extends ConsumerWidget {
                   alignment: Alignment.centerLeft,
                   child: Row(
                     children: [
-                      Icon(draft != null ? Icons.drafts_outlined : Icons.reply_rounded, size: 20, color: draft != null ? scheme.onTertiaryContainer : scheme.onSurfaceVariant),
+                      AppIcon(draft != null ? Icons.drafts_outlined : Icons.reply_rounded, size: 20, color: draft != null ? scheme.onTertiaryContainer : scheme.onSurfaceVariant),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
@@ -150,12 +168,12 @@ class ReplyComposer extends ConsumerWidget {
           IconButton.filledTonal(
             tooltip: 'Reply all (Shift+R)',
             onPressed: newest == null ? null : () => open(all: true),
-            icon: const Icon(Icons.reply_all_rounded),
+            icon: const AppIcon(Icons.reply_all_rounded),
           ),
           IconButton.filledTonal(
             tooltip: 'Forward (F)',
             onPressed: newest == null ? null : () => open(forward: true),
-            icon: const Icon(Icons.forward_rounded),
+            icon: const AppIcon(Icons.forward_rounded),
           ),
         ],
       ),

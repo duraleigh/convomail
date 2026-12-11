@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../helper/device_join.dart';
 import '../../helper/helper_client.dart';
+import '../theme/phone_theme.dart';
 import '../theme/tokens.dart';
+import '../widgets/app_icon.dart';
 import 'settings/devices_section.dart' show defaultHelperAddress;
 
 /// Joins this phone or PC to the helper with a code, with no Gmail
@@ -63,7 +65,7 @@ class _JoinDeviceFormState extends ConsumerState<JoinDeviceForm> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Join with a code', style: text.headlineSmall),
+        Text('Join with a code', style: PhoneLook.of(context) != null ? TextStyle(fontSize: 22, color: scheme.onSurface) : text.headlineSmall),
         const SizedBox(height: AppSpace.sm),
         Text(
           'On a PC that already runs Précis, open Settings, then Your devices, then Add a device, and press Make a code. Type that code here. There is no Gmail sign-in on this device: your mail, your sending addresses and your signatures arrive by themselves.',
@@ -104,11 +106,13 @@ class _JoinDeviceFormState extends ConsumerState<JoinDeviceForm> {
         ],
         const SizedBox(height: AppSpace.lg),
         Row(
+          mainAxisAlignment: PhoneLook.of(context) != null ? MainAxisAlignment.end : MainAxisAlignment.start,
           children: [
             FilledButton.icon(
               key: const ValueKey('join-go'),
+              style: PhoneLook.of(context) != null ? FilledButton.styleFrom(minimumSize: const Size(0, 48), textStyle: text.labelLarge!.copyWith(fontSize: 15)) : null,
               onPressed: _busy ? null : _join,
-              icon: _busy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.link_rounded),
+              icon: _busy ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const AppIcon(Icons.link_rounded),
               label: Text(_busy ? 'Joining…' : 'Join'),
             ),
             if (widget.onCancel != null) ...[

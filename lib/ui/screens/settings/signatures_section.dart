@@ -8,6 +8,7 @@ import '../../../platform/credential_store.dart';
 import '../../../store/compose_queries.dart';
 import '../../../store/database.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/grouped_list.dart';
 import '../../widgets/tonal_avatar.dart';
 import '../chats/compose/compose_form.dart';
@@ -46,7 +47,7 @@ class SignaturesSection extends ConsumerWidget {
           child: OutlinedButton.icon(
             key: const ValueKey('add-address'),
             onPressed: () => showAddAddressDialog(context, accounts),
-            icon: const Icon(Icons.add_rounded, size: 18),
+            icon: const AppIcon(Icons.add_rounded, size: 18),
             label: const Text('Add an address'),
           ),
         ),
@@ -136,7 +137,7 @@ class _IdentityTileState extends ConsumerState<_IdentityTile> {
                   child: TextButton.icon(
                     key: ValueKey('identity-remove-${i.id}'),
                     onPressed: _remove,
-                    icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                    icon: const AppIcon(Icons.delete_outline_rounded, size: 18),
                     label: const Text('Remove'),
                   ),
                 ),
@@ -186,7 +187,7 @@ class _SendingRow extends ConsumerWidget {
       padding: const EdgeInsets.only(top: AppSpace.sm),
       child: Row(
         children: [
-          Icon(blocked ? Icons.error_outline_rounded : Icons.check_circle_outline_rounded, size: 18, color: blocked ? scheme.error : scheme.primary),
+          AppIcon(blocked ? Icons.error_outline_rounded : Icons.check_circle_outline_rounded, size: 18, color: blocked ? scheme.error : scheme.primary),
           const SizedBox(width: 8),
           Expanded(
             child: Text(

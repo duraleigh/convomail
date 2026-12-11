@@ -6,6 +6,7 @@ import '../../app/destinations.dart';
 import '../../app/people_state.dart';
 import '../../app/search_state.dart';
 import '../../app/shortcuts.dart';
+import '../widgets/app_icon.dart';
 
 /// A large search bar that slides open across the top of the app from the
 /// search icon in the Chats and Feeds list (or Ctrl+F), and closes with its
@@ -75,12 +76,12 @@ class _TopSearchBarState extends ConsumerState<TopSearchBar> {
                     hintText: switch (mode) { InboxMode.people => 'Search people and mail', InboxMode.feed => 'Search Feed and mail', InboxMode.noise => 'Search Noise and mail' },
                     constraints: const BoxConstraints(minHeight: 54),
                     textStyle: WidgetStatePropertyAll(Theme.of(context).textTheme.titleMedium),
-                    leading: const Padding(padding: EdgeInsets.only(left: 4), child: Icon(Icons.search_rounded)),
+                    leading: const Padding(padding: EdgeInsets.only(left: 4), child: AppIcon(Icons.search_rounded)),
                     trailing: [
                       IconButton(
                         key: const ValueKey('top-search-close'),
                         tooltip: 'Close search (Esc)',
-                        icon: const Icon(Icons.close_rounded),
+                        icon: const AppIcon(Icons.close_rounded),
                         onPressed: _close,
                       ),
                     ],

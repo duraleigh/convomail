@@ -7,6 +7,7 @@ import '../../../../mail/mail_transport.dart';
 import '../../../../store/database.dart';
 import '../../../../sync/attachment_service.dart';
 import '../../../theme/tokens.dart';
+import '../../../widgets/app_icon.dart';
 import 'attachment_preview.dart';
 
 /// Icon, badge label, and color for a file type (spec 4.5: color-coded
@@ -108,7 +109,7 @@ class AttachmentThumb extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(style.icon, color: style.color, size: size * 0.42),
+            AppIcon(style.icon, color: style.color, size: size * 0.42),
             if (size >= 48) Text(style.label, style: TextStyle(color: style.color, fontSize: size * 0.17, fontWeight: FontWeight.w700, letterSpacing: 0.5)),
           ],
         ),
@@ -141,7 +142,7 @@ class AttachmentChip extends ConsumerWidget {
               if (downloading)
                 const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
               else
-                Icon(style.icon, size: 20, color: style.color),
+                AppIcon(style.icon, size: 20, color: style.color),
               const SizedBox(width: 8),
               Text(attachment.fileName, style: text.labelLarge),
               const SizedBox(width: 8),
@@ -152,7 +153,7 @@ class AttachmentChip extends ConsumerWidget {
                 visualDensity: VisualDensity.compact,
                 iconSize: 18,
                 onPressed: downloading ? null : () => saveAttachmentAs(context, ref, attachment),
-                icon: const Icon(Icons.download_rounded),
+                icon: const AppIcon(Icons.download_rounded),
               ),
             ],
           ),

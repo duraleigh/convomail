@@ -5,7 +5,10 @@ import '../../../app/compose_state.dart';
 import '../../../app/conversation_state.dart';
 import '../../../app/layout.dart';
 import '../../../store/database.dart';
+import '../../phone/phone_parts.dart';
+import '../../theme/phone_theme.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/tonal_avatar.dart';
 import 'compose/compose_form.dart';
 import 'compose/reply_composer.dart' show rowDraftProvider;
@@ -166,6 +169,112 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
         for (final m in list) {
           people[m.isFromMe ? 'me' : m.fromContactKey] = m.isFromMe ? 'You' : (m.fromName.isNotEmpty ? m.fromName : m.fromAddress);
         }
+        final look = PhoneLook.of(context);
+        if (look != null && !fullReply) {
+          // Gmail's open email: actions across the top, the subject, older
+          // emails folded to a line each, the email in one rounded box, and
+          // three filled pills at the bottom.
+          final target = list.isEmpty ? null : (list.where((m) => m.id == widget.focusId).firstOrNull ?? list.last);
+          void answer({bool all = false, bool forward = false}) {
+            if (target == null) return;
+            final row = 'c:${target.fromContactKey}';
+            ref.read(replyRequestProvider.notifier).open(forward ? ComposeRequest.forward(target.id, rowKey: row) : ComposeRequest.reply(target.id, rowKey: row, all: all));
+          }
+
+          Widget pill(String key, String words, IconData icon, VoidCallback onTap) => Expanded(
+                child: FilledButton(
+                  key: ValueKey(key),
+                  style: FilledButton.styleFrom(minimumSize: const Size(0, 48), padding: const EdgeInsets.symmetric(horizontal: 6), textStyle: Theme.of(context).textTheme.labelLarge!.copyWith(fontSize: 15, fontWeight: FontWeight.w500)),
+                  onPressed: onTap,
+                  child: Row(mainAxisAlignment: MainAxisAlignment.center, mainAxisSize: MainAxisSize.min, children: [AppIcon(icon, size: 20), const SizedBox(width: 6), Flexible(child: Text(words, maxLines: 1, softWrap: false, overflow: TextOverflow.fade))]),
+                ),
+              );
+          final folded = [for (final m in list) if (!_isOpen(m, list)) m];
+          return PhonePage(
+            bar: PhoneAppBar(onBack: widget.onClose ?? PhoneBack.of(context), backKey: phoneBackKey, actions: widget.actions),
+            bottom: target == null
+                ? null
+                : SafeArea(
+                    top: false,
+                    child: SizedBox(
+                      height: 80,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Row(
+                          children: [
+                            pill('mail-reply', 'Reply', Icons.reply_rounded, answer),
+                            const SizedBox(width: 8),
+                            pill('mail-reply-all', 'Reply all', Icons.reply_all_rounded, () => answer(all: true)),
+                            const SizedBox(width: 8),
+                            pill('mail-forward', 'Forward', Icons.forward_rounded, () => answer(forward: true)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: 16),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 4, 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: Padding(padding: const EdgeInsets.only(top: 6), child: Text(subject, key: const ValueKey('thread-subject'), style: TextStyle(fontSize: 22, height: 1.25, color: scheme.onSurface)))),
+                      if (target != null)
+                        IconButton(
+                          tooltip: target.isFlagged ? 'Unstar' : 'Star',
+                          icon: AppIcon(target.isFlagged ? Icons.star_rounded : Icons.star_outline_rounded, color: target.isFlagged ? scheme.primary : scheme.onSurfaceVariant),
+                          onPressed: () => setMessageFlagged(ref, target, !target.isFlagged),
+                        ),
+                    ],
+                  ),
+                ),
+                for (final m in list)
+                  if (!_isOpen(m, list))
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(8, 0, 8, identical(m, folded.last) ? 8 : 2),
+                      child: Material(
+                        color: look.rowRead,
+                        borderRadius: segRadius(first: identical(m, folded.first), last: identical(m, folded.last)),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: ValueKey('folded-${m.id}'),
+                          onTap: () => setState(() => _open[m.id] = true),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                            child: Row(
+                              children: [
+                                TonalAvatar(identityKey: m.isFromMe ? 'me' : m.fromContactKey, name: m.isFromMe ? 'You' : (m.fromName.isNotEmpty ? m.fromName : m.fromAddress), size: 28),
+                                const SizedBox(width: 12),
+                                Text(m.isFromMe ? 'You' : (m.fromName.isNotEmpty ? m.fromName : m.fromAddress), maxLines: 1, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: scheme.onSurface)),
+                                const SizedBox(width: 12),
+                                Expanded(child: Text(m.snippet, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant))),
+                                const SizedBox(width: 8),
+                                Text(relativeTime(m.date ?? m.internalDate), style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                      child: Material(
+                        color: look.row,
+                        borderRadius: BorderRadius.circular(20),
+                        clipBehavior: Clip.antiAlias,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 8, 16),
+                          child: Padding(padding: const EdgeInsets.only(right: 8), child: MessageCard(message: m, showViewThread: false)),
+                        ),
+                      ),
+                    ),
+              ],
+            ),
+          );
+        }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -187,7 +296,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                     ),
                   ),
                   if (!below) ...widget.actions,
-                  if (widget.onClose != null) IconButton(tooltip: 'Close', onPressed: widget.onClose, icon: const Icon(Icons.close_rounded)),
+                  if (widget.onClose != null) IconButton(tooltip: 'Close', onPressed: widget.onClose, icon: const AppIcon(Icons.close_rounded)),
                 ],
               ),
                   // On a phone the title gets the full width, and Done, Later and Reply sit under it.
@@ -227,7 +336,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                                   const SizedBox(width: 10),
                                   Expanded(child: Text(m.isFromMe ? 'You' : (m.fromName.isNotEmpty ? m.fromName : m.fromAddress), style: text.titleSmall)),
                                   Text(relativeTime(m.date ?? m.internalDate), style: text.labelSmall!.copyWith(color: scheme.onSurfaceVariant, letterSpacing: 0)),
-                                  Icon(collapsed ? Icons.expand_more_rounded : Icons.expand_less_rounded, size: 20, color: scheme.onSurfaceVariant),
+                                  AppIcon(collapsed ? Icons.expand_more_rounded : Icons.expand_less_rounded, size: 20, color: scheme.onSurfaceVariant),
                                 ],
                               ),
                             ),
@@ -248,13 +357,13 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
               _maybeExpanded(
                 fullReply,
                 Padding(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                padding: look != null ? EdgeInsets.zero : const EdgeInsets.fromLTRB(12, 4, 12, 12),
                 child: Material(
                   key: const ValueKey('thread-reply'),
-                  color: scheme.surfaceContainerLowest,
-                  borderRadius: BorderRadius.circular(AppShapes.xl),
+                  color: look?.row ?? scheme.surfaceContainerLowest,
+                  borderRadius: look != null ? BorderRadius.zero : BorderRadius.circular(AppShapes.xl),
                   clipBehavior: Clip.antiAlias,
-                  elevation: 2,
+                  elevation: look != null ? 0 : 2,
                   shadowColor: scheme.shadow.withValues(alpha: 0.2),
                   child: ComposeForm(
                     key: ValueKey('thread-reply-${request.hashCode}'),
@@ -268,7 +377,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                       padding: const EdgeInsets.fromLTRB(16, 10, 8, 2),
                       child: Row(
                         children: [
-                          Icon(request.isForward ? Icons.forward_rounded : Icons.reply_rounded, size: 20, color: scheme.primary),
+                          AppIcon(request.isForward ? Icons.forward_rounded : Icons.reply_rounded, size: 20, color: scheme.primary),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
@@ -278,7 +387,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          IconButton(tooltip: 'Close (Esc)', onPressed: () => ref.read(replyRequestProvider.notifier).close(), icon: const Icon(Icons.close_rounded, size: 20)),
+                          IconButton(tooltip: 'Close (Esc)', onPressed: () => ref.read(replyRequestProvider.notifier).close(), icon: const AppIcon(Icons.close_rounded, size: 20)),
                         ],
                       ),
                     ),

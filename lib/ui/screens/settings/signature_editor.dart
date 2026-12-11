@@ -11,6 +11,7 @@ import '../../../domain/signature.dart';
 import '../../../store/compose_queries.dart';
 import '../../../store/database.dart';
 import '../../../sync/signature_service.dart';
+import '../../widgets/app_icon.dart';
 
 /// Pictures wider than this are shown and sent smaller (they can be resized
 /// by dragging their edges).
@@ -186,19 +187,19 @@ class _SignatureEditorState extends ConsumerState<SignatureEditor> {
                     TextButton.icon(
                       key: ValueKey('signature-picture-$id'),
                       onPressed: _addPicture,
-                      icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+                      icon: const AppIcon(Icons.add_photo_alternate_outlined, size: 18),
                       label: const Text('Add picture'),
                     ),
                     TextButton.icon(
                       key: ValueKey('signature-gmail-$id'),
                       onPressed: _importing ? null : _fromGmail,
-                      icon: _importing ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.download_rounded, size: 18),
+                      icon: _importing ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const AppIcon(Icons.download_rounded, size: 18),
                       label: const Text('Use my Gmail signature'),
                     ),
                     TextButton.icon(
                       key: ValueKey('signature-clear-$id'),
                       onPressed: _clear,
-                      icon: const Icon(Icons.clear_rounded, size: 18),
+                      icon: const AppIcon(Icons.clear_rounded, size: 18),
                       label: const Text('Clear'),
                     ),
                   ],
@@ -221,6 +222,6 @@ class _SignatureEditorState extends ConsumerState<SignatureEditor> {
         onPressed: onPressed,
         iconSize: 18,
         visualDensity: VisualDensity.compact,
-        icon: Icon(icon),
+        icon: AppIcon(icon),
       );
 }

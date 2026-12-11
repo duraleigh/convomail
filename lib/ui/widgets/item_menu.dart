@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'app_icon.dart';
 
 /// One line of the menu on an item of a Today card.
 class MenuChoice {
@@ -33,7 +34,7 @@ Future<void> showItemMenu(BuildContext context, Offset? at, List<MenuChoice> cho
           value: i,
           child: Row(
             children: [
-              Icon(choices[i].icon, size: 20, color: scheme.onSurfaceVariant),
+              AppIcon(choices[i].icon, size: 20, color: scheme.onSurfaceVariant),
               const SizedBox(width: 12),
               Flexible(child: Text(choices[i].label)),
             ],

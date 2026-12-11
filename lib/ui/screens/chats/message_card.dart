@@ -14,7 +14,10 @@ import '../../../store/database.dart';
 import '../../../sync/classification_service.dart';
 import '../../../sync/row_actions.dart';
 import '../../../sync/sync_controller.dart';
+import '../../phone/phone_parts.dart';
+import '../../theme/phone_theme.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/reading_line.dart';
 import '../../widgets/tonal_avatar.dart';
 import 'files/attachment_ui.dart';
@@ -49,10 +52,62 @@ class MessageCard extends ConsumerWidget {
     final cc = participants.where((p) => p.role == 'cc').map(_label).join(', ');
     final senderName = message.isFromMe ? 'You' : (message.fromName.isNotEmpty ? message.fromName : message.fromAddress);
     final detailsOpen = ref.watch(_detailsOpenProvider).contains(message.id);
+    final phone = PhoneLook.of(context) != null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (phone)
+          // Gmail's sender line: the round picture, the name with the time
+          // beside it, "to me" under it, then Reply and the three dots.
+          Row(
+            children: [
+              TonalAvatar(identityKey: message.isFromMe ? 'me' : message.fromContactKey, name: senderName, size: 44),
+              const SizedBox(width: 12),
+              Expanded(
+                child: InkWell(
+                  key: ValueKey('message-details-toggle-${message.id}'),
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => ref.read(_detailsOpenProvider.notifier).toggle(message.id),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(child: Text(senderName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500, color: scheme.onSurface))),
+                          const SizedBox(width: 6),
+                          Text(relativeTime(message.date ?? message.internalDate), maxLines: 1, style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                          if (message.feedsCategory != null) ...[const SizedBox(width: 8), PhoneTag(message.feedsCategory!, key: ValueKey('message-category-${message.id}'))],
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              [if (to.isNotEmpty) 'to $to' else _fullTime(message.date ?? message.internalDate), if (cc.isNotEmpty) 'cc $cc'].join(', '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant),
+                            ),
+                          ),
+                          AppIcon(detailsOpen ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 18, color: scheme.onSurfaceVariant),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              IconButton(
+                key: ValueKey('card-reply-${message.id}'),
+                tooltip: 'Reply',
+                visualDensity: VisualDensity.compact,
+                icon: AppIcon(Icons.reply_rounded, color: scheme.onSurfaceVariant),
+                onPressed: () => ref.read(replyRequestProvider.notifier).open(ComposeRequest.reply(message.id, rowKey: _rowKey)),
+              ),
+              _more(context, ref),
+            ],
+          )
+        else
         Row(
           children: [
             TonalAvatar(identityKey: message.isFromMe ? 'me' : message.fromContactKey, name: senderName, size: 36),
@@ -103,7 +158,7 @@ class MessageCard extends ConsumerWidget {
                           ),
                         ),
                         // Shows there is more to see here.
-                        Icon(detailsOpen ? Icons.arrow_drop_up_rounded : Icons.arrow_drop_down_rounded, size: 18, color: scheme.onSurfaceVariant),
+                        AppIcon(detailsOpen ? Icons.arrow_drop_up_rounded : Icons.arrow_drop_down_rounded, size: 18, color: scheme.onSurfaceVariant),
                       ],
                     ),
                   ],
@@ -112,7 +167,7 @@ class MessageCard extends ConsumerWidget {
             ),
             IconButton(
               tooltip: message.isFlagged ? 'Unstar' : 'Star',
-              icon: Icon(message.isFlagged ? Icons.star_rounded : Icons.star_outline_rounded, color: message.isFlagged ? scheme.primary : scheme.onSurfaceVariant),
+              icon: AppIcon(message.isFlagged ? Icons.star_rounded : Icons.star_outline_rounded, color: message.isFlagged ? scheme.primary : scheme.onSurfaceVariant),
               onPressed: () => _setFlagged(ref, !message.isFlagged),
             ),
           ],
@@ -170,8 +225,22 @@ class MessageCard extends ConsumerWidget {
             children: [for (final a in attachments.where((a) => !a.isInline)) AttachmentChip(key: ValueKey('chip-${a.id}'), attachment: a)],
           ),
         ],
-        const SizedBox(height: AppSpace.sm),
-        Divider(color: scheme.outlineVariant),
+        if (phone && showViewThread && threadCount > inChat)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: TextButton.icon(
+                key: ValueKey('more-in-thread-${message.id}'),
+                onPressed: onViewThread,
+                icon: const AppIcon(Icons.forum_outlined, size: 18),
+                label: Text('${threadCount - inChat} more in this thread'),
+              ),
+            ),
+          ),
+        if (!phone) const SizedBox(height: AppSpace.sm),
+        if (!phone) Divider(color: scheme.outlineVariant),
+        if (!phone)
         Row(
           children: [
             // One line on a PC; on a phone the buttons wrap onto a second.
@@ -181,18 +250,18 @@ class MessageCard extends ConsumerWidget {
                 children: [
             TextButton.icon(
               onPressed: () => ref.read(replyRequestProvider.notifier).open(ComposeRequest.reply(message.id, rowKey: _rowKey)),
-              icon: const Icon(Icons.reply_rounded, size: 18),
+              icon: const AppIcon(Icons.reply_rounded, size: 18),
               label: const Text('Reply'),
             ),
             TextButton.icon(
               key: ValueKey('card-reply-all-${message.id}'),
               onPressed: () => ref.read(replyRequestProvider.notifier).open(ComposeRequest.reply(message.id, rowKey: _rowKey, all: true)),
-              icon: const Icon(Icons.reply_all_rounded, size: 18),
+              icon: const AppIcon(Icons.reply_all_rounded, size: 18),
               label: const Text('Reply all'),
             ),
             TextButton.icon(
               onPressed: () => ref.read(replyRequestProvider.notifier).open(ComposeRequest.forward(message.id, rowKey: _rowKey)),
-              icon: const Icon(Icons.forward_rounded, size: 18),
+              icon: const AppIcon(Icons.forward_rounded, size: 18),
               label: const Text('Forward'),
             ),
             if (showViewThread && threadCount > inChat) ...[
@@ -200,19 +269,36 @@ class MessageCard extends ConsumerWidget {
               TextButton.icon(
                 key: ValueKey('more-in-thread-${message.id}'),
                 onPressed: onViewThread,
-                icon: const Icon(Icons.forum_outlined, size: 18),
+                icon: const AppIcon(Icons.forum_outlined, size: 18),
                 label: Text('${threadCount - inChat} more in this thread'),
               ),
             ],
                 ],
               ),
             ),
-            PopupMenuButton<String>(
+            _more(context, ref),
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// The three dots on an email.
+  Widget _more(BuildContext context, WidgetRef ref) {
+    final phone = PhoneLook.of(context) != null;
+    Widget line(IconData icon, String words) => phone ? MenuLine(icon, words) : Text(words);
+    return PopupMenuButton<String>(
               tooltip: 'More',
-              icon: const Icon(Icons.more_vert_rounded),
+              icon: const AppIcon(Icons.more_vert_rounded),
               onSelected: (v) async {
                 final actions = ref.read(rowActionsProvider);
                 switch (v) {
+                  case 'star':
+                    await setMessageFlagged(ref, message, !message.isFlagged);
+                  case 'replyAll':
+                    ref.read(replyRequestProvider.notifier).open(ComposeRequest.reply(message.id, rowKey: _rowKey, all: true));
+                  case 'forward':
+                    ref.read(replyRequestProvider.notifier).open(ComposeRequest.forward(message.id, rowKey: _rowKey));
                   case 'unread':
                     await actions.markMessageRead(message.id, seen: false);
                   case 'read':
@@ -267,19 +353,22 @@ class MessageCard extends ConsumerWidget {
                 }
               },
               itemBuilder: (_) => [
-                PopupMenuItem(value: message.isSeen ? 'unread' : 'read', child: Text(message.isSeen ? 'Mark unread' : 'Mark read')),
-                const PopupMenuItem(value: 'trash', child: Text('Move to Trash')),
+                // On the phone the three dots also hold what the PC shows as buttons under the email.
+                if (phone) ...[
+                  PopupMenuItem(key: ValueKey('card-reply-all-${message.id}'), value: 'replyAll', child: line(Icons.reply_all_rounded, 'Reply all')),
+                  PopupMenuItem(value: 'forward', child: line(Icons.forward_rounded, 'Forward')),
+                  PopupMenuItem(value: 'star', child: line(message.isFlagged ? Icons.star_rounded : Icons.star_outline_rounded, message.isFlagged ? 'Unstar' : 'Star')),
+                  const PopupMenuDivider(),
+                ],
+                PopupMenuItem(value: message.isSeen ? 'unread' : 'read', child: line(message.isSeen ? Icons.mark_email_unread_outlined : Icons.mark_email_read_outlined, message.isSeen ? 'Mark unread' : 'Mark read')),
+                PopupMenuItem(value: 'trash', child: line(Icons.delete_outline_rounded, 'Move to Trash')),
                 if (!message.isFromMe) ...[
                   const PopupMenuDivider(),
-                  PopupMenuItem(value: 'bucket', child: Text(message.classification == 'feeds' ? 'This is a person…' : 'This is not a person…')),
-                  if (message.classification == 'feeds') const PopupMenuItem(value: 'category', child: Text('Change category…')),
+                  PopupMenuItem(value: 'bucket', child: line(Icons.person_outline_rounded, message.classification == 'feeds' ? 'This is a person…' : 'This is not a person…')),
+                  if (message.classification == 'feeds') PopupMenuItem(value: 'category', child: line(Icons.label_outline_rounded, 'Change category…')),
                 ],
               ],
-            ),
-          ],
-        ),
-      ],
-    );
+            );
   }
 
   /// The row this card is shown in: the sender's, or for our own mail the
@@ -299,12 +388,15 @@ class MessageCard extends ConsumerWidget {
     return '${const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][l.month - 1]} ${l.day}, ${l.year} · ${relativeTime(l)}';
   }
 
-  Future<void> _setFlagged(WidgetRef ref, bool flagged) async {
-    final db = ref.read(databaseProvider);
-    await (db.update(db.messages)..where((m) => m.id.equals(message.id))).write(MessagesCompanion(isFlagged: Value(flagged)));
-    final syncer = ref.read(syncControllerProvider).syncerFor(message.accountId);
-    if (syncer != null) await syncer.setFlags(message.folderId, [message.uid], flagged: flagged);
-  }
+  Future<void> _setFlagged(WidgetRef ref, bool flagged) => setMessageFlagged(ref, message, flagged);
+}
+
+/// Stars an email, or takes its star off, here and on the mail server.
+Future<void> setMessageFlagged(WidgetRef ref, Message message, bool flagged) async {
+  final db = ref.read(databaseProvider);
+  await (db.update(db.messages)..where((m) => m.id.equals(message.id))).write(MessagesCompanion(isFlagged: Value(flagged)));
+  final syncer = ref.read(syncControllerProvider).syncerFor(message.accountId);
+  if (syncer != null) await syncer.setFlags(message.folderId, [message.uid], flagged: flagged);
 }
 
 final _participantsProvider = StreamProvider.family<List<MessageParticipant>, int>((ref, id) {
@@ -345,7 +437,7 @@ class _PrivacyStripState extends ConsumerState<_PrivacyStrip> {
         children: [
           Row(
             children: [
-              Icon(blocked ? Icons.shield_outlined : Icons.visibility_outlined, size: 18, color: blocked ? scheme.onSecondaryContainer : scheme.onTertiaryContainer),
+              AppIcon(blocked ? Icons.shield_outlined : Icons.visibility_outlined, size: 18, color: blocked ? scheme.onSecondaryContainer : scheme.onTertiaryContainer),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(label, style: text.labelLarge!.copyWith(color: blocked ? scheme.onSecondaryContainer : scheme.onTertiaryContainer)),
@@ -366,7 +458,7 @@ class _PrivacyStripState extends ConsumerState<_PrivacyStrip> {
                 children: [
                   for (final r in s.remote.map((r) => r.host).toSet())
                     Chip(
-                      avatar: s.trackerHosts.contains(r) ? const Icon(Icons.gps_fixed_rounded, size: 14) : null,
+                      avatar: s.trackerHosts.contains(r) ? const AppIcon(Icons.gps_fixed_rounded, size: 14) : null,
                       label: Text(r, style: text.labelSmall!.copyWith(letterSpacing: 0)),
                       visualDensity: VisualDensity.compact,
                     ),
@@ -435,7 +527,7 @@ class _EarlierMailToggle extends ConsumerWidget {
           key: ValueKey('earlier-mail-$messageId'),
           style: TextButton.styleFrom(foregroundColor: scheme.onSurfaceVariant, padding: const EdgeInsets.symmetric(horizontal: 8), visualDensity: VisualDensity.compact),
           onPressed: () => ref.read(earlierMailShownProvider.notifier).toggle(messageId),
-          icon: Icon(shown ? Icons.unfold_less_rounded : Icons.more_horiz_rounded, size: 18),
+          icon: AppIcon(shown ? Icons.unfold_less_rounded : Icons.more_horiz_rounded, size: 18),
           label: Text(forwarded ? (shown ? 'Hide forwarded email' : 'Show forwarded email') : (shown ? 'Hide earlier mail' : 'Show earlier mail')),
         ),
       ),

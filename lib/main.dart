@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:path/path.dart' as p;
@@ -35,6 +36,7 @@ import 'sync/waiting_sends.dart';
 import 'ui/shell/app_shell.dart';
 import 'ui/shell/window_bar.dart';
 import 'ui/theme/app_theme.dart';
+import 'ui/theme/phone_theme.dart';
 import 'ui/theme/tokens.dart';
 
 /// Startup arguments. `--destination=<today|focus|chats|feed|noise|settings>`
@@ -205,6 +207,12 @@ Future<void> main(List<String> args) async {
         }),
   ]);
   _container = container;
+  if (Platform.isAndroid) {
+    // The page runs under the phone's own bars, as Gmail's does, and wears
+    // the wallpaper's colors from the first frame.
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    await container.read(wallColorsProvider.notifier).load().timeout(const Duration(milliseconds: 600), onTimeout: () {});
+  }
   if (instance != null) {
     await instance.becomePrimary((forwarded) {
       final link = forwarded.where((a) => a.toLowerCase().startsWith('mailto:')).map(MailtoLink.parse).whereType<MailtoLink>().firstOrNull;
@@ -276,7 +284,11 @@ class _PrecisAppState extends ConsumerState<PrecisApp> {
     super.initState();
     if (widget.startSync) {
       _pulse = Timer.periodic(const Duration(seconds: 15), (_) => _beat());
-      _life = AppLifecycleListener(onResume: _beat);
+      _life = AppLifecycleListener(onResume: () {
+        _beat();
+        // The wallpaper may have changed while Précis was out of sight.
+        unawaited(ref.read(wallColorsProvider.notifier).load());
+      });
       ref.read(syncControllerProvider).start();
       ref.read(scheduleServiceProvider).start();
       // Keeping in step with the helper, when this device follows one.
@@ -311,11 +323,14 @@ class _PrecisAppState extends ConsumerState<PrecisApp> {
     final settings = ref.watch(settingsProvider);
     ref.listen(clock24Provider, (_, next) => _clockChanged(next.value ?? false));
     final h24 = ref.watch(clock24Provider).value ?? false;
+    // The phone wears its own look; the PC keeps the one it has.
+    final phone = ref.watch(phoneLookProvider);
+    final wall = phone ? ref.watch(wallColorsProvider) : null;
     return MaterialApp(
       title: 'Précis',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
+      theme: phone ? PhoneTheme.light(wall) : AppTheme.light(),
+      darkTheme: phone ? PhoneTheme.dark(wall) : AppTheme.dark(),
       themeMode: settings.themeMode,
       home: const AppShell(),
       // The see-through frame holds every screen, onboarding included.

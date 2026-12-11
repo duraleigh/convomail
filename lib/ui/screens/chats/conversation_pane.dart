@@ -12,7 +12,10 @@ import '../../../app/search_state.dart';
 import '../../../store/database.dart';
 import '../../../store/thread_queries.dart';
 import '../../../sync/row_actions.dart';
+import '../../phone/phone_parts.dart';
+import '../../theme/phone_theme.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/tonal_avatar.dart';
 import 'compose/reply_composer.dart';
@@ -69,11 +72,12 @@ class ConversationPane extends ConsumerWidget {
     });
 
     final phoneReply = row != null && ref.watch(replyRequestProvider) != null && isCompactLayout(context, ref);
+    final look = PhoneLook.of(context);
     return Padding(
       // Runs to the window's own edges: no inset border of its own.
       padding: EdgeInsets.zero,
       child: Material(
-        color: scheme.surfaceContainerLow,
+        color: look?.page ?? scheme.surfaceContainerLow,
         borderRadius: BorderRadius.zero,
         clipBehavior: Clip.antiAlias,
         // A selection can go stale when its messages vanish from the server
@@ -86,7 +90,52 @@ class ConversationPane extends ConsumerWidget {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      if (!phoneReply)
+                      // Gmail's top bar: back, who it is, then search, files and "mark all read".
+                      if (look != null && !phoneReply)
+                        PhoneAppBar(
+                          onBack: PhoneBack.of(context),
+                          backKey: phoneBackKey,
+                          titleWidget: Row(
+                            children: [
+                              if (row != null) ...[rowAvatar(row, size: 32), const SizedBox(width: 10)],
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(row?.title ?? _titleFromMessages(messages.value), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500, color: scheme.onSurface)),
+                                    if (row != null)
+                                      Text(
+                                        [if (!row.isGroup && row.identityKey != row.title) row.identityKey, '${row.total} message${row.total == 1 ? '' : 's'}'].join(' · '),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                          actions: [
+                            IconButton(
+                              key: const ValueKey('conversation-search-button'),
+                              tooltip: convSearch == null ? 'Search in conversation' : 'Close search',
+                              isSelected: convSearch != null,
+                              onPressed: () {
+                                final n = ref.read(conversationSearchProvider.notifier);
+                                convSearch == null ? n.open() : n.close();
+                              },
+                              icon: const AppIcon(Icons.search_rounded),
+                            ),
+                            IconButton(key: const ValueKey('files-button'), tooltip: 'Files', onPressed: row == null ? null : () => ref.read(filesPanelOpenProvider.notifier).open(), icon: const AppIcon(Icons.folder_outlined)),
+                            IconButton(
+                              tooltip: row?.unread == 0 ? 'All read' : 'Mark all as read',
+                              onPressed: row == null || row.unread == 0 ? null : () => ref.read(rowActionsProvider).markRowRead(row.rowKey),
+                              icon: const AppIcon(Icons.mark_email_read_outlined),
+                            ),
+                          ],
+                        ),
+                      if (!phoneReply && look == null)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
                         child: Row(
@@ -112,18 +161,18 @@ class ConversationPane extends ConsumerWidget {
                                 final n = ref.read(conversationSearchProvider.notifier);
                                 convSearch == null ? n.open() : n.close();
                               },
-                              icon: const Icon(Icons.search_rounded),
+                              icon: const AppIcon(Icons.search_rounded),
                             ),
                             IconButton(
                               key: const ValueKey('files-button'),
                               tooltip: 'Files',
                               onPressed: row == null ? null : () => ref.read(filesPanelOpenProvider.notifier).open(),
-                              icon: const Icon(Icons.folder_outlined),
+                              icon: const AppIcon(Icons.folder_outlined),
                             ),
                             IconButton(
                               tooltip: row?.unread == 0 ? 'All read' : 'Mark all as read',
                               onPressed: row == null || row.unread == 0 ? null : () => ref.read(rowActionsProvider).markRowRead(row.rowKey),
-                              icon: const Icon(Icons.mark_email_read_outlined),
+                              icon: const AppIcon(Icons.mark_email_read_outlined),
                             ),
                           ],
                         ),
@@ -208,7 +257,7 @@ class _ConversationSearchBarState extends ConsumerState<_ConversationSearchBar> 
                 controller: _controller,
                 autoFocus: true,
                 hintText: 'Search this conversation',
-                leading: const Icon(Icons.search_rounded, size: 20),
+                leading: const AppIcon(Icons.search_rounded, size: 20),
                 constraints: const BoxConstraints(minHeight: 40, maxHeight: 40),
                 onChanged: (v) => ref.read(conversationSearchProvider.notifier).set(v),
                 trailing: [
@@ -223,7 +272,7 @@ class _ConversationSearchBarState extends ConsumerState<_ConversationSearchBar> 
                 ],
               ),
             ),
-            IconButton(tooltip: 'Close (Esc)', onPressed: () => ref.read(conversationSearchProvider.notifier).close(), icon: const Icon(Icons.close_rounded)),
+            IconButton(tooltip: 'Close (Esc)', onPressed: () => ref.read(conversationSearchProvider.notifier).close(), icon: const AppIcon(Icons.close_rounded)),
           ],
         ),
       ),
@@ -275,19 +324,26 @@ class _ThreadedList extends ConsumerWidget {
       sec.threads.putIfAbsent(key, () => []).add(m);
     }
 
+    final phone = PhoneLook.of(context) != null;
     final items = <Widget>[];
     for (final sec in sections) {
       items.add(Padding(
-        padding: const EdgeInsets.fromLTRB(8, 12, 8, 6),
-        child: Text(_dayLabel(sec.day), style: Theme.of(context).textTheme.labelSmall!.copyWith(letterSpacing: 1)),
+        padding: phone ? const EdgeInsets.fromLTRB(16, 14, 16, 6) : const EdgeInsets.fromLTRB(8, 12, 8, 6),
+        child: Text(
+          _dayLabel(sec.day),
+          style: phone ? TextStyle(fontSize: 12, fontWeight: FontWeight.w500, letterSpacing: 0.3, color: Theme.of(context).colorScheme.onSurfaceVariant) : Theme.of(context).textTheme.labelSmall!.copyWith(letterSpacing: 1),
+        ),
       ));
+      final keys = sec.threads.keys.toList();
       for (final e in sec.threads.entries) {
         final msgs = e.value;
         final isExpanded = forceExpanded || msgs.any((m) => expanded.contains(m.id));
         items.add(Padding(
           key: _cardKey('${sec.day.millisecondsSinceEpoch}|${e.key}'),
-          padding: const EdgeInsets.only(bottom: 8),
+          padding: phone ? EdgeInsets.fromLTRB(8, 0, 8, e.key == keys.last ? 0 : 2) : const EdgeInsets.only(bottom: 8),
           child: _ThreadCard(
+            first: e.key == keys.first,
+            last: e.key == keys.last,
             threadKey: e.key,
             highlight: highlight,
             messages: msgs,
@@ -316,7 +372,7 @@ class _ThreadedList extends ConsumerWidget {
       }
     }
 
-    return ListView(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), children: items);
+    return ListView(padding: phone ? const EdgeInsets.only(bottom: 12) : const EdgeInsets.fromLTRB(12, 0, 12, 12), children: items);
   }
 
   static String _dayLabel(DateTime day) {
@@ -363,7 +419,14 @@ class _ThreadCard extends StatelessWidget {
     required this.onToggle,
     required this.onViewThread,
     this.highlight = const [],
+    this.first = false,
+    this.last = false,
   });
+
+  /// On the phone: whether this box is at an end of its day's group, where
+  /// the corners are large.
+  final bool first;
+  final bool last;
 
   final String threadKey;
   final List<Message> messages;
@@ -386,10 +449,12 @@ class _ThreadCard extends StatelessWidget {
     final newest = messages.first;
     final unread = messages.any((m) => !m.isSeen && !m.isFromMe);
     final subject = newest.subject.isEmpty ? '(no subject)' : newest.subject;
+    final look = PhoneLook.of(context);
+    final subjectStyle = look != null ? TextStyle(fontSize: 16, fontWeight: unread ? FontWeight.w700 : FontWeight.w400, color: scheme.onSurface) : text.titleMedium!.copyWith(fontWeight: unread ? FontWeight.w700 : FontWeight.w600);
 
     return Material(
-      color: expanded ? scheme.surfaceContainerLowest : scheme.surfaceContainer,
-      borderRadius: BorderRadius.circular(AppShapes.lgIncreased),
+      color: look != null ? (expanded || unread ? look.row : look.rowRead) : (expanded ? scheme.surfaceContainerLowest : scheme.surfaceContainer),
+      borderRadius: look != null ? segRadius(first: first, last: last) : BorderRadius.circular(AppShapes.lgIncreased),
       clipBehavior: Clip.antiAlias,
       child: AnimatedSize(
         duration: const Duration(milliseconds: 220),
@@ -401,7 +466,7 @@ class _ThreadCard extends StatelessWidget {
             InkWell(
               onTap: onToggle,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+                padding: look != null ? const EdgeInsets.fromLTRB(16, 12, 4, 12) : const EdgeInsets.fromLTRB(14, 12, 12, 12),
                 child: Row(
                   children: [
                     Expanded(
@@ -409,18 +474,18 @@ class _ThreadCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           if (highlight.isEmpty)
-                            Text(subject, style: text.titleMedium!.copyWith(fontWeight: unread ? FontWeight.w700 : FontWeight.w600), maxLines: expanded ? 3 : 1, overflow: TextOverflow.ellipsis)
+                            Text(subject, style: subjectStyle, maxLines: expanded ? 3 : 1, overflow: TextOverflow.ellipsis)
                           else
                             RichText(
                               maxLines: expanded ? 3 : 1,
                               overflow: TextOverflow.ellipsis,
-                              text: markedSpan(markTerms(subject, highlight), text.titleMedium!.copyWith(fontWeight: unread ? FontWeight.w700 : FontWeight.w600, color: scheme.onSurface), TextStyle(backgroundColor: scheme.tertiaryContainer, color: scheme.onTertiaryContainer, fontWeight: FontWeight.w700)),
+                              text: markedSpan(markTerms(subject, highlight), subjectStyle.copyWith(color: scheme.onSurface), TextStyle(backgroundColor: scheme.tertiaryContainer, color: scheme.onTertiaryContainer, fontWeight: FontWeight.w700)),
                             ),
                           if (!expanded) ...[
                             const SizedBox(height: 2),
                             Text(
                               '${newest.isFromMe ? 'You' : (newest.fromName.isNotEmpty ? newest.fromName.split(' ').first : newest.fromAddress)}  ${newest.snippet.isNotEmpty ? newest.snippet : ''}'.trimRight(),
-                              style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant),
+                              style: look != null ? TextStyle(fontSize: 14, color: scheme.onSurfaceVariant) : text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -431,24 +496,29 @@ class _ThreadCard extends StatelessWidget {
                     const SizedBox(width: 10),
                     // How many of this chat's messages the card holds; the
                     // rest of the thread is other people's.
-                    if (messages.length > 1)
+                    if (messages.length > 1 && look != null)
+                      PhoneTag('${messages.length}')
+                    else if (messages.length > 1)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                         decoration: BoxDecoration(color: scheme.secondaryContainer, borderRadius: BorderRadius.circular(AppShapes.full)),
                         child: Text('${messages.length}', style: text.labelSmall!.copyWith(color: scheme.onSecondaryContainer, fontWeight: FontWeight.w700, letterSpacing: 0)),
                       ),
-                    if (unread && !expanded) ...[const SizedBox(width: 8), const CountBadge(1)],
+                    if (unread && !expanded && look == null) ...[const SizedBox(width: 8), const CountBadge(1)],
                     const SizedBox(width: 8),
-                    Text(relativeTime(newest.date ?? newest.internalDate), style: text.labelSmall!.copyWith(color: unread ? scheme.primary : scheme.onSurfaceVariant, letterSpacing: 0)),
+                    Text(
+                      relativeTime(newest.date ?? newest.internalDate),
+                      style: look != null ? TextStyle(fontSize: 12, fontWeight: unread ? FontWeight.w700 : FontWeight.w400, color: unread ? scheme.onSurface : scheme.onSurfaceVariant) : text.labelSmall!.copyWith(color: unread ? scheme.primary : scheme.onSurfaceVariant, letterSpacing: 0),
+                    ),
                     ThreadMenuButton(threadKey: threadKey, messages: messages),
-                    Icon(expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 20, color: scheme.onSurfaceVariant),
+                    if (look == null) AppIcon(expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 20, color: scheme.onSurfaceVariant),
                   ],
                 ),
               ),
             ),
             if (expanded)
               Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                padding: look != null ? const EdgeInsets.fromLTRB(16, 0, 8, 14) : const EdgeInsets.fromLTRB(14, 0, 14, 14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [

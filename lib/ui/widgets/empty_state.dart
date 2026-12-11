@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../phone/phone_parts.dart';
+import '../theme/phone_theme.dart';
 import '../theme/tokens.dart';
+import 'app_icon.dart';
 
 /// Friendly empty state: icon in a tonal container plus a short line (spec 5.4).
 class EmptyState extends StatelessWidget {
@@ -15,6 +18,7 @@ class EmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
+    if (PhoneLook.of(context) != null) return PhoneQuiet(icon: icon, title: title, message: message, action: action);
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 360),
@@ -26,7 +30,7 @@ class EmptyState extends StatelessWidget {
               height: 96,
               decoration: BoxDecoration(color: scheme.primaryContainer, borderRadius: BorderRadius.circular(AppShapes.xl)),
               alignment: Alignment.center,
-              child: Icon(icon, size: 44, color: scheme.onPrimaryContainer),
+              child: AppIcon(icon, size: 44, color: scheme.onPrimaryContainer),
             ),
             const SizedBox(height: AppSpace.xl),
             Text(title, style: text.titleLarge, textAlign: TextAlign.center),

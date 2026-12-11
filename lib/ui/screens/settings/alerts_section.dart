@@ -10,6 +10,7 @@ import '../../../store/helper_queries.dart';
 import '../../../sync/sent_sound.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/grouped_list.dart';
+import 'set_parts.dart';
 
 /// Quiet hours as kept in this device's notes (the same on every device).
 final quietHoursProvider = StreamProvider<({bool on, String from, String to})>((ref) {
@@ -36,12 +37,11 @@ class SentSoundSetting extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final scheme = Theme.of(context).colorScheme;
     return GroupedList(
       children: [
         SwitchListTile(
           key: const ValueKey('sound-sent'),
-          secondary: Icon(Icons.volume_up_outlined, color: scheme.primary),
+          secondary: const SetIcon(Icons.volume_up_outlined, primary: true),
           title: const Text('Play a sound when mail has gone out'),
           subtitle: const Text('Two soft notes, once the mail server has taken your message.'),
           value: ref.watch(sentSoundOnProvider).value ?? true,
@@ -108,7 +108,7 @@ class AlertsSettings extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Alerts on your phones', style: text.labelSmall!.copyWith(letterSpacing: 1)),
+        const SetLabel('Alerts on your phones'),
         const SizedBox(height: AppSpace.sm),
         Text(
           'A phone rings when an email needs you, when a reminder you set comes due, and once, an hour before a “by” time. Feed and Noise never ring. While Précis is open in front of you on a PC, phones stay silent.',
@@ -120,7 +120,7 @@ class AlertsSettings extends ConsumerWidget {
             if (state != PhoneAlertState.notAPhone)
               SwitchListTile(
                 key: const ValueKey('alerts-ring-here'),
-                secondary: Icon(Icons.notifications_active_outlined, color: scheme.primary),
+                secondary: const SetIcon(Icons.notifications_active_outlined, primary: true),
                 title: const Text('Ring on this phone'),
                 subtitle: Text(here),
                 value: ring,
@@ -128,7 +128,7 @@ class AlertsSettings extends ConsumerWidget {
               ),
             SwitchListTile(
               key: const ValueKey('alerts-quiet'),
-              secondary: Icon(Icons.bedtime_outlined, color: scheme.primary),
+              secondary: const SetIcon(Icons.bedtime_outlined, primary: true),
               title: const Text('Quiet hours'),
               subtitle: const Text('During these hours an alert still arrives, but without a sound. The same on every phone.'),
               value: quiet.on,

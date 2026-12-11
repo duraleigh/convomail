@@ -119,6 +119,7 @@ class MainActivity : FlutterActivity() {
                     player?.start()
                     result.success(null)
                 }
+                "wallColors" -> result.success(Look.colors(this))
                 "takeShared" -> {
                     result.success(shared)
                     shared = null

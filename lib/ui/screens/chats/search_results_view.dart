@@ -8,6 +8,8 @@ import '../../../app/search_state.dart';
 import '../../../app/settings.dart';
 import '../../../store/people_queries.dart';
 import '../../../store/search_queries.dart';
+import '../../phone/phone_parts.dart';
+import '../../theme/phone_theme.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/grouped_list.dart';
 import '../../widgets/tonal_avatar.dart';
@@ -79,6 +81,69 @@ class SearchResultsView extends ConsumerWidget {
       ref.read(conversationSearchProvider.notifier).open(query);
       ref.read(expandedMessagesProvider.notifier).expand(h.message.id);
       ref.read(scrollToMessageProvider.notifier).request(h.message.id);
+    }
+
+    if (PhoneLook.of(context) != null) {
+      final mark = TextStyle(backgroundColor: scheme.secondaryContainer, color: scheme.onSecondaryContainer);
+      final list = hits.value ?? const <SearchHit>[];
+      return ListView(
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          // Gmail's chips under the search bar.
+          if (!ref.watch(inboxModeProvider).isFeeds)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Wrap(
+                spacing: 8,
+                children: [
+                  FilterChip(label: const Text('Chats'), selected: true, onSelected: (_) {}),
+                  FilterChip(key: const ValueKey('include-feeds'), label: const Text('Include Feed and Noise'), selected: includeFeeds, onSelected: (v) => ref.read(settingsProvider.notifier).setSearchIncludeFeeds(v)),
+                ],
+              ),
+            ),
+          if (people.isNotEmpty) ...[
+            PhoneLabel('People', count: '${people.length}'),
+            for (final row in people)
+              PhoneSegItem(
+                key: ValueKey('search-person-${row.rowKey}'),
+                first: identical(row, people.first),
+                last: identical(row, people.last),
+                read: row.unread == 0,
+                picked: picked.contains(row.rowKey),
+                child: PersonRow(row: row, selected: row.rowKey == selected, onTap: () => onOpenRow(row), onAction: (_) {}, checked: picked.contains(row.rowKey), selectionMode: picked.isNotEmpty, onCheck: onCheck == null ? null : () => onCheck!(row)),
+              ),
+          ],
+          if (hits.isLoading && list.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
+          if (hits.hasError) Padding(padding: const EdgeInsets.all(16), child: Text('${hits.error}', style: text.bodyMedium!.copyWith(color: scheme.error))),
+          if (!hits.isLoading && !hits.hasError && list.isEmpty && people.isEmpty) const EmptyState(icon: Icons.search_off_rounded, title: 'No matches', message: 'Try another word, or clear the filter chip.'),
+          if (list.isNotEmpty) ...[
+            PhoneLabel('Messages', count: '${list.length}${list.length >= 100 ? '+' : ''}'),
+            for (var i = 0; i < list.length; i++)
+              Builder(builder: (context) {
+                final h = list[i];
+                final m = h.message;
+                final sender = m.isFromMe ? 'You' : (m.fromName.isNotEmpty ? m.fromName : m.fromAddress);
+                final unread = !m.isSeen && !m.isFromMe;
+                return PhoneSegItem(
+                  key: ValueKey('search-hit-${m.id}'),
+                  first: i == 0,
+                  last: i == list.length - 1,
+                  read: !unread,
+                  child: PhoneMailRow(
+                    onTap: () => openHit(h),
+                    leading: TonalAvatar(identityKey: m.isFromMe ? 'me' : m.fromContactKey, name: sender, size: 40),
+                    name: sender,
+                    unread: unread,
+                    date: relativeTime(m.date ?? m.internalDate),
+                    subject: '',
+                    subjectSpan: markedSpan(h.subjectMarked.isEmpty ? '(no subject)' : h.subjectMarked, const TextStyle(), mark),
+                    snippetSpan: h.snippetMarked.trim().isEmpty ? null : markedSpan(h.snippetMarked, const TextStyle(), mark),
+                  ),
+                );
+              }),
+          ],
+        ],
+      );
     }
 
     return ListView(

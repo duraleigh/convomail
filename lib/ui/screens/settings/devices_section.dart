@@ -9,7 +9,9 @@ import '../../../helper/device_join.dart';
 import '../../../helper/helper_client.dart';
 import '../../../helper/helper_sync.dart';
 import '../../../platform/phone_alerts.dart';
+import '../../theme/phone_theme.dart';
 import '../../widgets/grouped_list.dart';
+import 'set_parts.dart';
 
 /// The helper's address offered when nothing is typed yet.
 const defaultHelperAddress = 'precis.clayaiken.com';
@@ -109,7 +111,7 @@ class _DevicesDetailState extends ConsumerState<DevicesDetail> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Stop following the helper?'),
-        content: const Text('This PC keeps all its mail and goes back to sorting by itself. Your other devices are not changed. You can join again with a new code.'),
+        content: Text('This $_device keeps all its mail and goes back to sorting by itself. Your other devices are not changed. You can join again with a new code.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(key: const ValueKey('devices-leave-confirm'), onPressed: () => Navigator.pop(ctx, true), child: const Text('Stop following')),
@@ -139,7 +141,7 @@ class _DevicesDetailState extends ConsumerState<DevicesDetail> {
     if (!link.loaded) return const SizedBox.shrink();
     final error = _error ?? link.error;
 
-    Widget heading(String s) => Padding(padding: const EdgeInsets.fromLTRB(0, 24, 0, 8), child: Text(s, style: text.labelSmall!.copyWith(letterSpacing: 1)));
+    Widget heading(String s) => SetLabel(s, pcPadding: const EdgeInsets.fromLTRB(0, 24, 0, 8));
 
     if (!link.connected) {
       return ListView(
@@ -206,11 +208,30 @@ class _DevicesDetailState extends ConsumerState<DevicesDetail> {
         ),
         GroupedList(
           children: [
+            if (PhoneLook.of(context) != null)
+              SetHero(
+                key: const ValueKey('devices-status'),
+                icon: error == null ? Icons.sync_rounded : Icons.error_outline_rounded,
+                trouble: error != null,
+                title: error != null ? 'Not in step' : (link.inStepAt == null ? 'Getting in step…' : 'In step'),
+                subtitle: error ?? 'This $_device is “${link.deviceName}”. Following $host.',
+                trailing: FilledButton.tonal(
+                  key: const ValueKey('devices-sync-now'),
+                  onPressed: _busy
+                      ? null
+                      : () => _run(() async {
+                            await ref.read(helperProvider.notifier).syncNow();
+                            await ref.read(helperProvider.notifier).refreshStatus();
+                          }),
+                  child: const Text('Check now'),
+                ),
+              )
+            else
             ListTile(
               key: const ValueKey('devices-status'),
-              leading: Icon(error == null ? Icons.check_circle_outline_rounded : Icons.error_outline_rounded, color: error == null ? null : scheme.error),
+              leading: SetIcon(error == null ? Icons.check_circle_outline_rounded : Icons.error_outline_rounded, color: error == null ? null : scheme.error),
               title: Text('Following $host'),
-              subtitle: Text(error ?? (link.inStepAt == null ? 'Getting in step…' : 'In step. This PC is “${link.deviceName}”.')),
+              subtitle: Text(error ?? (link.inStepAt == null ? 'Getting in step…' : 'In step. This $_device is “${link.deviceName}”.')),
               trailing: TextButton(key: const ValueKey('devices-sync-now'), onPressed: _busy ? null : () => _run(() async {
                     await ref.read(helperProvider.notifier).syncNow();
                     await ref.read(helperProvider.notifier).refreshStatus();
@@ -219,8 +240,8 @@ class _DevicesDetailState extends ConsumerState<DevicesDetail> {
             if (!link.sentUp)
               ListTile(
                 key: const ValueKey('devices-sending'),
-                leading: const Icon(Icons.upload_rounded),
-                title: const Text('Sending up what this PC knows'),
+                leading: const SetIcon(Icons.upload_rounded),
+                title: Text('Sending up what this $_device knows'),
                 subtitle: Text(link.sendingTotal == 0 ? 'Starting…' : '${link.sendingDone} of ${link.sendingTotal} senders'),
               ),
           ],
@@ -230,19 +251,19 @@ class _DevicesDetailState extends ConsumerState<DevicesDetail> {
         GroupedList(
           children: [
             if (status == null)
-              const ListTile(leading: Icon(Icons.hourglass_empty_rounded), title: Text('Asking the helper how it is doing…'))
+              const ListTile(leading: SetIcon(Icons.hourglass_empty_rounded), title: Text('Asking the helper how it is doing…'))
             else ...[
               if (accounts.isEmpty)
                 const ListTile(
                   key: ValueKey('devices-no-mailbox'),
-                  leading: Icon(Icons.link_off_rounded),
+                  leading: SetIcon(Icons.link_off_rounded),
                   title: Text('No mailbox is connected to the helper yet'),
                   subtitle: Text('Open the helper’s own page in your browser and press Connect Google.'),
                 ),
               for (final a in accounts)
                 ListTile(
                   key: ValueKey('devices-mailbox-${a['email']}'),
-                  leading: Icon(a['error'] == null ? Icons.mark_email_read_outlined : Icons.error_outline_rounded, color: a['error'] == null ? null : scheme.error),
+                  leading: SetIcon(a['error'] == null ? Icons.mark_email_read_outlined : Icons.error_outline_rounded, color: a['error'] == null ? null : scheme.error),
                   title: Text('${a['email']}'),
                   subtitle: Text([
                     if (a['error'] != null) '${a['error']}' else 'Last looked ${_ago((a['lastChecked'] as num?)?.toInt(), now)}',
@@ -252,7 +273,7 @@ class _DevicesDetailState extends ConsumerState<DevicesDetail> {
                 ),
               ListTile(
                 key: const ValueKey('devices-timer'),
-                leading: Icon(timer > 0 && now - timer < 300 ? Icons.timer_outlined : Icons.timer_off_outlined, color: timer > 0 && now - timer < 300 ? null : scheme.error),
+                leading: SetIcon(timer > 0 && now - timer < 300 ? Icons.timer_outlined : Icons.timer_off_outlined, color: timer > 0 && now - timer < 300 ? null : scheme.error),
                 title: Text(timer > 0 && now - timer < 300 ? 'Its every-minute timer is running' : 'Its every-minute timer is not running'),
                 subtitle: Text('Last ran ${_ago(timer, now)}'),
               ),
@@ -265,7 +286,7 @@ class _DevicesDetailState extends ConsumerState<DevicesDetail> {
             for (final d in link.devices)
               ListTile(
                 key: ValueKey('devices-row-${d['id']}'),
-                leading: Icon(d['kind'] == 'android' ? Icons.smartphone_rounded : Icons.computer_rounded),
+                leading: SetIcon(d['kind'] == 'android' ? Icons.smartphone_rounded : Icons.computer_rounded),
                 title: Text('${d['name']}${(d['id'] as num?)?.toInt() == link.deviceId ? ' (this $_device)' : ''}'),
                 subtitle: Text('Last seen ${_ago((d['last_seen'] as num?)?.toInt(), now)}'),
                 trailing: (d['id'] as num?)?.toInt() == link.deviceId
@@ -278,7 +299,7 @@ class _DevicesDetailState extends ConsumerState<DevicesDetail> {
               ),
             ListTile(
               key: const ValueKey('devices-add'),
-              leading: const Icon(Icons.add_rounded),
+              leading: const SetIcon(Icons.add_rounded),
               title: const Text('Add a device'),
               subtitle: _newCode == null
                   ? const Text('Makes a code to type into Précis on the other PC or phone.')
@@ -306,7 +327,7 @@ class _DevicesDetailState extends ConsumerState<DevicesDetail> {
             if (_joined)
               ListTile(
                 key: const ValueKey('devices-signout-here'),
-                leading: const Icon(Icons.logout_rounded),
+                leading: const SetIcon(Icons.logout_rounded),
                 title: Text('Sign this $_device out'),
                 subtitle: Text('Removes Précis’s copy of your mail from this $_device. Other devices are not changed.'),
                 trailing: TextButton(onPressed: _busy ? null : _signOutHere, child: const Text('Sign out')),
@@ -314,9 +335,9 @@ class _DevicesDetailState extends ConsumerState<DevicesDetail> {
             else
               ListTile(
                 key: const ValueKey('devices-leave'),
-                leading: const Icon(Icons.link_off_rounded),
+                leading: const SetIcon(Icons.link_off_rounded),
                 title: const Text('Stop following the helper'),
-                subtitle: const Text('This PC keeps its mail and sorts by itself again. Other devices are not changed.'),
+                subtitle: Text('This $_device keeps its mail and sorts by itself again. Other devices are not changed.'),
                 trailing: TextButton(onPressed: _busy ? null : _leave, child: const Text('Stop')),
               ),
           ],

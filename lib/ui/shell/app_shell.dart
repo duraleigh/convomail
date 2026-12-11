@@ -27,6 +27,7 @@ import '../screens/noise_screen.dart';
 import '../screens/settings_screen.dart';
 import '../screens/today_screen.dart';
 import '../theme/tokens.dart';
+import '../widgets/app_icon.dart';
 import '../widgets/tonal_avatar.dart';
 import 'compact_shell.dart';
 import 'top_search_bar.dart';
@@ -178,7 +179,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                               child: TextButton.icon(
                                 key: const ValueKey('back-to-today'),
                                 onPressed: () => ref.read(destinationProvider.notifier).select(Destination.today),
-                                icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                                icon: const AppIcon(Icons.arrow_back_rounded, size: 18),
                                 label: const Text('Back to Précis'),
                               ),
                             ),
@@ -241,7 +242,7 @@ class _FeedsRailIcon extends ConsumerWidget {
       isLabelVisible: ref.watch(feedsHasNewProvider) && ref.watch(destinationProvider) != Destination.feed,
       backgroundColor: scheme.primary,
       smallSize: 8,
-      child: Icon(icon),
+      child: AppIcon(icon),
     );
   }
 }
@@ -262,7 +263,7 @@ class _ChatsRailIcon extends ConsumerWidget {
         isLabelVisible: n > 0,
         backgroundColor: Theme.of(context).colorScheme.primary,
         smallSize: 8,
-        child: Icon(icon),
+        child: AppIcon(icon),
       ),
     );
   }
@@ -283,7 +284,7 @@ class _FocusRailIcon extends ConsumerWidget {
       label: Text('$n'),
       backgroundColor: const Color(0xFFF48FB1),
       textColor: const Color(0xFF3E0A1F),
-      child: Icon(icon),
+      child: AppIcon(icon),
     );
   }
 }
@@ -306,16 +307,16 @@ class _Rail extends ConsumerWidget {
           heroTag: 'compose-fab',
           tooltip: 'New message (Ctrl+N)',
           onPressed: () => Actions.maybeInvoke(context, const ComposeIntent()),
-          child: const Icon(Icons.edit_outlined),
+          child: const AppIcon(Icons.edit_outlined),
         ),
       ),
       destinations: [
         for (final d in Destination.rail)
           NavigationRailDestination(
-            icon: d == Destination.feed ? _FeedsRailIcon(icon: d.icon) : (d == Destination.focus ? _FocusRailIcon(icon: d.icon) : (d == Destination.chats ? _ChatsRailIcon(icon: d.icon) : Icon(d.icon))),
+            icon: d == Destination.feed ? _FeedsRailIcon(icon: d.icon) : (d == Destination.focus ? _FocusRailIcon(icon: d.icon) : (d == Destination.chats ? _ChatsRailIcon(icon: d.icon) : AppIcon(d.icon))),
             selectedIcon: d == Destination.feed
                 ? _FeedsRailIcon(icon: d.selectedIcon)
-                : (d == Destination.focus ? _FocusRailIcon(icon: d.selectedIcon) : (d == Destination.chats ? _ChatsRailIcon(icon: d.selectedIcon) : Icon(d.selectedIcon))),
+                : (d == Destination.focus ? _FocusRailIcon(icon: d.selectedIcon) : (d == Destination.chats ? _ChatsRailIcon(icon: d.selectedIcon) : AppIcon(d.selectedIcon))),
             label: Text(d.label),
           ),
       ],
@@ -373,7 +374,7 @@ class _SettingsRailItem extends ConsumerWidget {
                   borderRadius: BorderRadius.circular(AppShapes.full),
                 ),
                 alignment: Alignment.center,
-                child: Icon(
+                child: AppIcon(
                   selected ? Destination.settings.selectedIcon : Destination.settings.icon,
                   size: 24,
                   color: selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant,
@@ -440,7 +441,7 @@ class _AccountSwitcher extends ConsumerWidget {
             ),
           ),
         const PopupMenuDivider(),
-        const PopupMenuItem(value: -2, child: ListTile(leading: Icon(Icons.add_rounded), title: Text('Add account…'), dense: true, contentPadding: EdgeInsets.zero)),
+        const PopupMenuItem(value: -2, child: ListTile(leading: AppIcon(Icons.add_rounded), title: Text('Add account…'), dense: true, contentPadding: EdgeInsets.zero)),
       ],
       child: Stack(
         clipBehavior: Clip.none,

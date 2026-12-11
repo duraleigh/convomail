@@ -8,8 +8,10 @@ import '../../../store/classification_queries.dart';
 import '../../../store/database.dart' hide ClassificationRule;
 import '../../../sync/classification_service.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/grouped_list.dart';
 import '../../widgets/tonal_avatar.dart';
+import 'set_parts.dart';
 
 final feedsCategoriesProvider = StreamProvider<List<FeedsCategoryRow>>((ref) => ref.watch(databaseProvider).watchCategories());
 final classificationRulesProvider = StreamProvider<List<ClassificationRule>>((ref) => ref.watch(databaseProvider).watchRules());
@@ -33,7 +35,7 @@ class FeedsDetail extends ConsumerWidget {
     final service = ref.read(classificationServiceProvider);
     final db = ref.read(databaseProvider);
 
-    Widget label(String s) => Padding(padding: const EdgeInsets.fromLTRB(0, AppSpace.xl, 0, AppSpace.sm), child: Text(s, style: text.labelSmall!.copyWith(letterSpacing: 1)));
+    Widget label(String s) => SetLabel(s, pcPadding: const EdgeInsets.fromLTRB(0, AppSpace.xl, 0, AppSpace.sm));
 
     return ListView(
       children: [
@@ -41,7 +43,7 @@ class FeedsDetail extends ConsumerWidget {
           children: [
             SwitchListTile(
               key: const ValueKey('feeds-badge-scope'),
-              secondary: Icon(Icons.notifications_outlined, color: scheme.primary),
+              secondary: const SetIcon(Icons.notifications_outlined, primary: true),
               title: const Text('Feed and Noise count toward the unread badge'),
               subtitle: const Text('Off: only Chats (and senders marked below) count.'),
               value: settings.badgeIncludeFeeds,
@@ -60,7 +62,7 @@ class FeedsDetail extends ConsumerWidget {
                   leading: TonalAvatar(identityKey: c.key, name: c.shownName, size: 36),
                   title: Text(c.shownName),
                   subtitle: Text(c.key),
-                  trailing: IconButton(tooltip: 'Stop counting', icon: const Icon(Icons.notifications_off_outlined), onPressed: () => service.setCountsTowardUnread(c.key, false)),
+                  trailing: IconButton(tooltip: 'Stop counting', icon: const AppIcon(Icons.notifications_off_outlined), onPressed: () => service.setCountsTowardUnread(c.key, false)),
                 ),
             ],
           ),
@@ -70,14 +72,14 @@ class FeedsDetail extends ConsumerWidget {
             for (final c in categories)
               ListTile(
                 key: ValueKey('category-${c.id}'),
-                leading: Icon(_iconFor(c.name), color: scheme.primary),
+                leading: SetIcon(_iconFor(c.name), color: scheme.primary),
                 title: Text(c.name),
                 subtitle: c.builtin ? const Text('Default') : const Text('Custom'),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    IconButton(tooltip: 'Rename', icon: const Icon(Icons.edit_outlined), onPressed: () => _rename(context, db, c)),
-                    IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline_rounded), onPressed: () => _deleteCategory(context, db, c)),
+                    IconButton(tooltip: 'Rename', icon: const AppIcon(Icons.edit_outlined), onPressed: () => _rename(context, db, c)),
+                    IconButton(tooltip: 'Delete', icon: const AppIcon(Icons.delete_outline_rounded), onPressed: () => _deleteCategory(context, db, c)),
                   ],
                 ),
               ),
@@ -89,7 +91,7 @@ class FeedsDetail extends ConsumerWidget {
           child: FilledButton.tonalIcon(
             key: const ValueKey('add-category'),
             onPressed: () => _addCategory(context, db),
-            icon: const Icon(Icons.add_rounded),
+            icon: const AppIcon(Icons.add_rounded),
             label: const Text('Add category'),
           ),
         ),
@@ -102,9 +104,9 @@ class FeedsDetail extends ConsumerWidget {
               for (final r in rules)
                 ListTile(
                   key: ValueKey('rule-${r.id}'),
-                  leading: Icon(Icons.rule_rounded, color: scheme.primary),
+                  leading: const SetIcon(Icons.rule_rounded, primary: true),
                   title: Text(r.describe()),
-                  trailing: IconButton(tooltip: 'Delete rule', icon: const Icon(Icons.delete_outline_rounded), onPressed: () => service.deleteRule(r.id!)),
+                  trailing: IconButton(tooltip: 'Delete rule', icon: const AppIcon(Icons.delete_outline_rounded), onPressed: () => service.deleteRule(r.id!)),
                 ),
             ],
           ),
@@ -126,7 +128,7 @@ class FeedsDetail extends ConsumerWidget {
                       PopupMenuButton<String>(
                         key: ValueKey('override-move-${c.key}'),
                         tooltip: 'Move',
-                        icon: const Icon(Icons.drive_file_move_outline),
+                        icon: const AppIcon(Icons.drive_file_move_outline),
                         onSelected: (v) async {
                           if (v == 'Chats') {
                             await service.moveSender(c.key, Bucket.people);
@@ -142,7 +144,7 @@ class FeedsDetail extends ConsumerWidget {
                       ),
                       IconButton(
                         tooltip: 'Let the app decide again',
-                        icon: const Icon(Icons.undo_rounded),
+                        icon: const AppIcon(Icons.undo_rounded),
                         onPressed: () async {
                           await db.setSenderPile(c.key, null);
                           await service.moveSender(c.key, null);

@@ -15,7 +15,10 @@ import '../../../app/timely_state.dart';
 import '../../../store/database.dart';
 import '../../../store/helper_queries.dart';
 import '../../../store/timely_queries.dart';
+import '../../phone/phone_parts.dart';
+import '../../theme/phone_theme.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/item_menu.dart';
 import '../page_type.dart';
 import 'later_dialogs.dart';
@@ -73,6 +76,17 @@ class _TimelyStripState extends ConsumerState<TimelyStrip> {
     final shown = _expanded ? due : due.take(TimelyStrip.shownByDefault).toList();
     final hidden = due.length - shown.length;
     final id = widget.card == null ? '' : '-${widget.card!.id}';
+    if (widget.embedded && PhoneLook.of(context) != null) {
+      return KeyedSubtree(
+        key: ValueKey('timely-strip$id'),
+        child: PageLines(
+          lines: [for (final t in shown) _TimelyLine(key: ValueKey('timely-line-${t.id}'), item: t, embedded: true)],
+          footer: hidden > 0 || _expanded && due.length > TimelyStrip.shownByDefault
+              ? TextButton(key: ValueKey('timely-more$id'), onPressed: () => setState(() => _expanded = !_expanded), child: Text(_expanded ? 'Show less' : 'Show $hidden more'))
+              : null,
+        ),
+      );
+    }
     return Padding(
       key: ValueKey('timely-strip$id'),
       padding: widget.embedded ? EdgeInsets.zero : const EdgeInsets.fromLTRB(16, 0, 16, 10),
@@ -253,6 +267,8 @@ class _TimelyLineState extends ConsumerState<_TimelyLine> {
         }
     }
     final stage = switch (steps) { 3 => 'Delivered', 2 => 'Out for delivery', _ => 'On its way' };
+    final phone = widget.embedded && PhoneLook.of(context) != null;
+    final bigCode = item.type == 'code' && code != null;
     return MouseRegion(
       onEnter: (_) => setState(() => _over = true),
       onExit: (_) => setState(() => _over = false),
@@ -263,11 +279,14 @@ class _TimelyLineState extends ConsumerState<_TimelyLine> {
         onSecondaryTapUp: (d) => showItemMenu(context, d.globalPosition, _menu(context)),
         onLongPress: () => showItemMenu(context, lastPressAt, _menu(context)),
         child: Padding(
-          padding: EdgeInsets.fromLTRB(widget.embedded ? 0 : 12, 10, 0, 10),
+          padding: phone ? EdgeInsets.fromLTRB(bigCode ? 16 : 12, 11, 16, 11) : EdgeInsets.fromLTRB(widget.embedded ? 0 : 12, 10, 0, 10),
           child: Row(
             children: [
-              RowIcon(item.type == 'delivery' ? Icons.inventory_2_outlined : _icon(item.type)),
-              const SizedBox(width: 12),
+              // On the phone a code stands by itself, large.
+              if (!(phone && bigCode)) ...[
+                RowIcon(item.type == 'delivery' ? Icons.inventory_2_outlined : _icon(item.type), tone: switch (item.type) { 'delivery' => PhoneTone.green, 'bill' => PhoneTone.orange, 'code' || 'confirm' => PhoneTone.plain, _ => PhoneTone.yellow }),
+                SizedBox(width: phone ? 14 : 12),
+              ],
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -278,9 +297,11 @@ class _TimelyLineState extends ConsumerState<_TimelyLine> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       // A code is read off the screen and typed: larger, with even digits.
-                      style: item.type == 'code' && code != null ? rowTitle(context, strong: true).copyWith(fontSize: 16, letterSpacing: 1.4, fontFeatures: tabularFigures) : rowTitle(context),
+                      style: bigCode
+                          ? (phone ? TextStyle(fontSize: 26, fontWeight: FontWeight.w500, letterSpacing: 3, color: scheme.onSurface, fontFeatures: tabularFigures) : rowTitle(context, strong: true).copyWith(fontSize: 16, letterSpacing: 1.4, fontFeatures: tabularFigures))
+                          : (phone ? lineTitle(context) : rowTitle(context)),
                     ),
-                    if (under.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(under, key: ValueKey('timely-under-${item.id}'), maxLines: 2, overflow: TextOverflow.ellipsis, style: rowSmall(context))),
+                    if (under.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(under, key: ValueKey('timely-under-${item.id}'), maxLines: 2, overflow: TextOverflow.ellipsis, style: phone ? lineSmall(context) : rowSmall(context))),
                     // Where a package is: on its way, out for delivery, delivered.
                     if (steps > 0)
                       Semantics(
@@ -311,7 +332,7 @@ class _TimelyLineState extends ConsumerState<_TimelyLine> {
                   key: ValueKey('timely-copy-${item.id}'),
                   style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
                   onPressed: () => copyTimelyCode(context, code),
-                  icon: const Icon(Icons.content_copy_rounded, size: 16),
+                  icon: const AppIcon(Icons.content_copy_rounded, size: 16),
                   label: const Text('Copy'),
                 )
               else if (canLaunch && item.type == 'confirm')
@@ -326,7 +347,7 @@ class _TimelyLineState extends ConsumerState<_TimelyLine> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    if (top.isNotEmpty) Text(top, key: ValueKey('timely-when-${item.id}'), style: rowTitle(context).copyWith(fontFeatures: tabularFigures, color: topColor)),
+                    if (top.isNotEmpty) Text(top, key: ValueKey('timely-when-${item.id}'), style: (phone ? lineBig(context) : rowTitle(context)).copyWith(fontFeatures: tabularFigures, color: topColor)),
                     if (showAction)
                       InkWell(
                         key: ValueKey('timely-action-${item.id}'),
@@ -338,7 +359,7 @@ class _TimelyLineState extends ConsumerState<_TimelyLine> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(item.actionLabel ?? 'Open', style: rowSmall(context).copyWith(color: scheme.primary, fontWeight: FontWeight.w500)),
-                              Icon(Icons.chevron_right_rounded, size: 16, color: scheme.primary),
+                              AppIcon(Icons.chevron_right_rounded, size: 16, color: scheme.primary),
                             ],
                           ),
                         ),
@@ -357,7 +378,7 @@ class _TimelyLineState extends ConsumerState<_TimelyLine> {
                     tooltip: 'Dismiss',
                     iconSize: 16,
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.close_rounded),
+                    icon: const AppIcon(Icons.close_rounded),
                     onPressed: () => _dismiss(context),
                   ),
                 ),
@@ -388,7 +409,7 @@ class TimelyCodePill extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.content_copy_rounded, size: 12, color: scheme.onSecondaryContainer),
+              AppIcon(Icons.content_copy_rounded, size: 12, color: scheme.onSecondaryContainer),
               const SizedBox(width: 4),
               Text('Copy code: $code', style: Theme.of(context).textTheme.labelSmall!.copyWith(color: scheme.onSecondaryContainer, letterSpacing: 0)),
             ],

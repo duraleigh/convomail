@@ -8,6 +8,7 @@ import 'package:pdfrx/pdfrx.dart';
 import '../../../../store/database.dart';
 import '../../../../sync/attachment_service.dart';
 import '../../../theme/tokens.dart';
+import '../../../widgets/app_icon.dart';
 import 'attachment_ui.dart';
 
 /// In-app quick look for images and PDFs (spec 4.5), inside the main
@@ -54,7 +55,7 @@ class AttachmentPreviewDialog extends ConsumerWidget {
                   padding: const EdgeInsets.fromLTRB(20, 12, 8, 8),
                   child: Row(
                     children: [
-                      Icon(style.icon, color: style.color),
+                      AppIcon(style.icon, color: style.color),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Column(
@@ -68,17 +69,17 @@ class AttachmentPreviewDialog extends ConsumerWidget {
                       FilledButton.tonalIcon(
                         key: const ValueKey('preview-save-as'),
                         onPressed: () => saveAttachmentAs(context, ref, attachment),
-                        icon: const Icon(Icons.download_rounded, size: 18),
+                        icon: const AppIcon(Icons.download_rounded, size: 18),
                         label: const Text('Save as…'),
                       ),
                       const SizedBox(width: 8),
                       TextButton.icon(
                         onPressed: () => ref.read(attachmentServiceProvider).openWithSystem(attachment.id),
-                        icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                        icon: const AppIcon(Icons.open_in_new_rounded, size: 18),
                         label: const Text('Open with…'),
                       ),
                       const SizedBox(width: 4),
-                      IconButton(tooltip: 'Close (Esc)', onPressed: () => Navigator.of(context).maybePop(), icon: const Icon(Icons.close_rounded)),
+                      IconButton(tooltip: 'Close (Esc)', onPressed: () => Navigator.of(context).maybePop(), icon: const AppIcon(Icons.close_rounded)),
                     ],
                   ),
                 ),

@@ -7,7 +7,10 @@ import '../../../app/account_scope.dart';
 import '../../../app/mail_state.dart';
 import '../../../domain/piles.dart';
 import '../../../store/people_queries.dart';
+import '../../phone/phone_parts.dart';
+import '../../theme/phone_theme.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/category_color.dart';
 import '../../widgets/tonal_avatar.dart';
 import 'people_list_pane.dart';
@@ -20,7 +23,10 @@ import 'timely_strip.dart';
 /// actions above the row, and clicking it (or right-clicking the row) opens
 /// the full menu.
 class PersonRow extends ConsumerStatefulWidget {
-  const PersonRow({super.key, required this.row, required this.selected, required this.onAction, this.checked = false, this.selectionMode = false, this.onCheck, this.liveCode});
+  const PersonRow({super.key, required this.row, required this.selected, required this.onAction, this.checked = false, this.selectionMode = false, this.onCheck, this.liveCode, this.onTap});
+
+  /// On a phone the row takes its own taps (on the PC the box around it does).
+  final VoidCallback? onTap;
 
   /// A one-time code from this sender still in date, offered for copying.
   final String? liveCode;
@@ -69,64 +75,64 @@ class _PersonRowState extends ConsumerState<PersonRow> {
       items: [
         const PopupMenuItem(
           value: RowAction.archive,
-          child: ListTile(leading: Icon(Icons.archive_outlined), title: Text('Archive all'), dense: true),
+          child: ListTile(leading: AppIcon(Icons.archive_outlined), title: Text('Archive all'), dense: true),
         ),
         const PopupMenuItem(
           value: RowAction.trash,
-          child: ListTile(leading: Icon(Icons.delete_outline_rounded), title: Text('Delete…'), dense: true),
+          child: ListTile(leading: AppIcon(Icons.delete_outline_rounded), title: Text('Delete…'), dense: true),
         ),
         const PopupMenuItem(
           value: RowAction.markRead,
-          child: ListTile(leading: Icon(Icons.mark_email_read_outlined), title: Text('Mark all as read'), dense: true),
+          child: ListTile(leading: AppIcon(Icons.mark_email_read_outlined), title: Text('Mark all as read'), dense: true),
         ),
         PopupMenuItem(
           value: RowAction.snooze,
-          child: ListTile(leading: const Icon(Icons.snooze_outlined), title: Text(widget.row.isSnoozed ? 'Later… (change)' : 'Later…'), dense: true),
+          child: ListTile(leading: const AppIcon(Icons.snooze_outlined), title: Text(widget.row.isSnoozed ? 'Later… (change)' : 'Later…'), dense: true),
         ),
         PopupMenuItem(
           value: RowAction.mute,
           child: ListTile(
-            leading: Icon(widget.row.muted ? Icons.notifications_active_outlined : Icons.notifications_off_outlined),
+            leading: AppIcon(widget.row.muted ? Icons.notifications_active_outlined : Icons.notifications_off_outlined),
             title: Text(widget.row.muted ? 'Unmute notifications' : 'Mute notifications'),
             dense: true,
           ),
         ),
         PopupMenuItem(
           value: RowAction.pin,
-          child: ListTile(leading: Icon(widget.row.pinned ? Icons.push_pin : Icons.push_pin_outlined), title: Text(widget.row.pinned ? 'Unpin' : 'Pin'), dense: true),
+          child: ListTile(leading: AppIcon(widget.row.pinned ? Icons.push_pin : Icons.push_pin_outlined), title: Text(widget.row.pinned ? 'Unpin' : 'Pin'), dense: true),
         ),
         if (!widget.row.isGroup && widget.row.identityKey != 'me')
           const PopupMenuItem(
             value: RowAction.rename,
-            child: ListTile(leading: Icon(Icons.drive_file_rename_outline_rounded), title: Text('Edit name and subtitle…'), dense: true),
+            child: ListTile(leading: AppIcon(Icons.drive_file_rename_outline_rounded), title: Text('Edit name and subtitle…'), dense: true),
           ),
         if (!widget.row.isGroup && widget.row.identityKey != 'me')
           const PopupMenuItem(
             value: RowAction.mergeWith,
-            child: ListTile(leading: Icon(Icons.merge_rounded), title: Text('Merge with…'), dense: true),
+            child: ListTile(leading: AppIcon(Icons.merge_rounded), title: Text('Merge with…'), dense: true),
           ),
         if (!widget.row.isGroup) ...[
           const PopupMenuDivider(),
           // The two places this sender is not in. A move stays until the
           // user changes it.
           if (widget.row.isFeeds)
-            const PopupMenuItem(value: RowAction.moveToChats, child: ListTile(leading: Icon(Icons.person_outline_rounded), title: Text('Move to Chats'), subtitle: Text('Stays there until you change it'), dense: true)),
+            const PopupMenuItem(value: RowAction.moveToChats, child: ListTile(leading: AppIcon(Icons.person_outline_rounded), title: Text('Move to Chats'), subtitle: Text('Stays there until you change it'), dense: true)),
           if (!widget.row.isFeeds || widget.row.pile == FeedsPile.noise)
-            const PopupMenuItem(value: RowAction.moveToFeed, child: ListTile(leading: Icon(Icons.rss_feed_rounded), title: Text('Move to Feed'), subtitle: Text('Stays there until you change it'), dense: true)),
+            const PopupMenuItem(value: RowAction.moveToFeed, child: ListTile(leading: AppIcon(Icons.rss_feed_rounded), title: Text('Move to Feed'), subtitle: Text('Stays there until you change it'), dense: true)),
           if (!widget.row.isFeeds || widget.row.pile != FeedsPile.noise)
-            const PopupMenuItem(value: RowAction.moveToNoise, child: ListTile(leading: Icon(Icons.volume_off_outlined), title: Text('Move to Noise'), subtitle: Text('Stays there until you change it'), dense: true)),
+            const PopupMenuItem(value: RowAction.moveToNoise, child: ListTile(leading: AppIcon(Icons.volume_off_outlined), title: Text('Move to Noise'), subtitle: Text('Stays there until you change it'), dense: true)),
           if (widget.row.isFeeds) ...[
             PopupMenuItem(
               value: RowAction.toggleCounts,
               child: ListTile(
-                leading: Icon(widget.row.countsTowardUnread ? Icons.notifications_active : Icons.notifications_none_rounded),
+                leading: AppIcon(widget.row.countsTowardUnread ? Icons.notifications_active : Icons.notifications_none_rounded),
                 title: Text(widget.row.countsTowardUnread ? 'Stop counting toward unread' : 'Counts toward unread'),
                 dense: true,
               ),
             ),
             const PopupMenuItem(
               value: RowAction.category,
-              child: ListTile(leading: Icon(Icons.label_outline_rounded), title: Text('Category…'), dense: true),
+              child: ListTile(leading: AppIcon(Icons.label_outline_rounded), title: Text('Category…'), dense: true),
             ),
           ],
         ],
@@ -142,6 +148,64 @@ class _PersonRowState extends ConsumerState<PersonRow> {
     final row = widget.row;
     final unread = row.unread > 0;
     final subtitle = row.subtitle;
+
+    if (PhoneLook.of(context) != null) {
+      // Gmail's three lines: who, the newest subject, its first words.
+      final grey = scheme.onSurfaceVariant;
+      final words = row.previewSnippet.trim();
+      final Widget picture = widget.checked
+          ? Container(
+              key: ValueKey('row-check-${row.rowKey}'),
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(color: scheme.primary, shape: BoxShape.circle),
+              alignment: Alignment.center,
+              child: AppIcon(Icons.check_rounded, size: 24, color: scheme.onPrimary),
+            )
+          : rowAvatar(row, size: 40);
+      return Semantics(
+        button: true,
+        selected: widget.selected,
+        label: semanticLabel(row),
+        child: PhoneMailRow(
+          onTap: widget.onTap,
+          onLongPress: () {
+            final box = context.findRenderObject() as RenderBox?;
+            _showMenu(box == null ? Offset.zero : box.localToGlobal(Offset(box.size.width * 0.3, box.size.height * 0.6)));
+          },
+          // Tapping the round picture picks the row.
+          leading: widget.onCheck == null ? picture : GestureDetector(key: ValueKey('row-pick-${row.rowKey}'), behavior: HitTestBehavior.opaque, onTap: widget.onCheck, child: picture),
+          name: row.title,
+          nameSpan: TextSpan(
+            children: [
+              WidgetSpan(alignment: PlaceholderAlignment.baseline, baseline: TextBaseline.alphabetic, child: Text(row.title, key: ValueKey('row-name-${row.rowKey}'), textScaler: TextScaler.noScaling, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: unread ? FontWeight.w700 : FontWeight.w400, color: scheme.onSurface))),
+              if (subtitle != null) TextSpan(text: '  $subtitle', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w400, color: grey)),
+            ],
+          ),
+          unread: unread,
+          date: relativeTime(row.lastActivity),
+          afterName: [
+            if (row.muted) Tooltip(message: 'Notifications muted', child: AppIcon(Icons.notifications_off_outlined, size: 14, color: grey)),
+            if (!row.onFeedsTab && ref.watch(focusRowKeysProvider).contains(row.rowKey))
+              Tooltip(message: 'Has an email in Focus', child: Container(key: ValueKey('focus-dot-${row.rowKey}'), width: 8, height: 8, decoration: const BoxDecoration(color: Color(0xFFF48FB1), shape: BoxShape.circle))),
+            if (ref.watch(multiAccountProvider) && ref.watch(accountScopeProvider) == null)
+              for (final id in row.accountIds.take(3)) Container(key: ValueKey('account-dot-${row.rowKey}-$id'), width: 8, height: 8, decoration: BoxDecoration(color: accountColor(id, scheme), shape: BoxShape.circle)),
+          ],
+          subject: row.previewSubject.isEmpty ? '(no subject)' : row.previewSubject,
+          snippet: words.isEmpty ? (row.previewFromMe ? 'You wrote' : '') : '${row.previewFromMe ? 'You: ' : ''}$words',
+          tags: [
+            if (row.onFeedsTab && row.category != null) PhoneTag(row.category!, key: ValueKey('category-pill-${row.rowKey}')),
+          ],
+          end: [
+            if (row.isFeeds && row.countsTowardUnread) Tooltip(message: 'Counts toward unread', child: AppIcon(Icons.notifications_active, size: 20, color: scheme.primary)),
+            if (row.isSnoozed) Tooltip(message: 'Put off until later', child: AppIcon(Icons.snooze_rounded, size: 22, color: grey)),
+            if (row.pinned) AppIcon(Icons.push_pin, size: 22, color: grey),
+            if (unread) PhoneCount('${row.unread}'),
+          ],
+          below: widget.liveCode == null ? null : Padding(padding: const EdgeInsets.only(top: 6), child: Align(alignment: Alignment.centerLeft, child: TimelyCodePill(key: ValueKey('row-code-${row.rowKey}'), code: widget.liveCode!))),
+        ),
+      );
+    }
 
     return Semantics(
       button: true,
@@ -179,7 +243,7 @@ class _PersonRowState extends ConsumerState<PersonRow> {
                       children: [
                         Row(
                           children: [
-                            if (row.pinned) ...[Icon(Icons.push_pin, size: 14, color: scheme.onSurfaceVariant), const SizedBox(width: 4)],
+                            if (row.pinned) ...[AppIcon(Icons.push_pin, size: 14, color: scheme.onSurfaceVariant), const SizedBox(width: 4)],
                             if (ref.watch(multiAccountProvider) && ref.watch(accountScopeProvider) == null && row.accountIds.isNotEmpty) ...[
                               for (final id in row.accountIds.take(3))
                                 Padding(
@@ -196,21 +260,21 @@ class _PersonRowState extends ConsumerState<PersonRow> {
                             if (row.muted) ...[
                               Tooltip(
                                 message: 'Notifications muted',
-                                child: Icon(Icons.notifications_off_outlined, size: 14, color: scheme.onSurfaceVariant),
+                                child: AppIcon(Icons.notifications_off_outlined, size: 14, color: scheme.onSurfaceVariant),
                               ),
                               const SizedBox(width: 4),
                             ],
                             if (row.isSnoozed) ...[
                               Tooltip(
                                 message: 'Put off until later',
-                                child: Icon(Icons.snooze_rounded, size: 14, color: scheme.tertiary),
+                                child: AppIcon(Icons.snooze_rounded, size: 14, color: scheme.tertiary),
                               ),
                               const SizedBox(width: 4),
                             ],
                             if (row.isFeeds && row.countsTowardUnread) ...[
                               Tooltip(
                                 message: 'Counts toward unread',
-                                child: Icon(Icons.notifications_active, size: 14, color: scheme.primary),
+                                child: AppIcon(Icons.notifications_active, size: 14, color: scheme.primary),
                               ),
                               const SizedBox(width: 4),
                             ],
@@ -442,7 +506,7 @@ class _RowMoreButtonState extends State<_RowMoreButton> {
         child: Builder(
           builder: (context) => IconButton(
             tooltip: 'More',
-            icon: const Icon(Icons.more_horiz_rounded),
+            icon: const AppIcon(Icons.more_horiz_rounded),
             iconSize: 18,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints.tightFor(width: _RowMoreButton.size, height: 24),
@@ -471,7 +535,7 @@ class _HoverActions extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     Widget btn(IconData icon, String tip, RowAction a) => IconButton(
       tooltip: tip,
-      icon: Icon(icon),
+      icon: AppIcon(icon),
       iconSize: 17,
       padding: EdgeInsets.zero,
       constraints: const BoxConstraints.tightFor(width: _button, height: 30),

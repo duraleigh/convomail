@@ -62,6 +62,8 @@ class FeedScreen extends ConsumerWidget {
       entries.add(MailGroupLabel(label: g.label, count: g.items.length));
       for (final i in g.items) {
         entries.add(MailRowTile(
+          first: identical(i, g.items.first),
+          last: identical(i, g.items.last),
           item: i,
           selected: i.id == openId,
           code: codes[i.senderKey] != null && codeShown.add(i.senderKey) ? codes[i.senderKey] : null,
@@ -87,7 +89,7 @@ class FeedScreen extends ConsumerWidget {
                 ? const SizedBox.shrink()
                 : entries.isEmpty
                     ? const EmptyState(key: ValueKey('feed-empty'), icon: Icons.rss_feed_rounded, title: 'Nothing in Feed', message: 'Receipts, deliveries, trips, codes and notices worth knowing show here.')
-                    : ListView.builder(key: const PageStorageKey('feed-list'), padding: const EdgeInsets.only(bottom: 16), itemCount: entries.length, itemBuilder: (_, i) => entries[i]),
+                    : ListView.builder(key: const PageStorageKey('feed-list'), padding: const EdgeInsets.only(bottom: 96), itemCount: entries.length, itemBuilder: (_, i) => entries[i]),
           ),
         ],
       ),

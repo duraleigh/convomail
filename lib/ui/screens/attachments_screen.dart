@@ -10,7 +10,10 @@ import '../../app/search_state.dart';
 import '../../store/attachment_queries.dart';
 import '../../store/database.dart';
 import '../../sync/attachment_service.dart';
+import '../phone/phone_parts.dart';
+import '../shell/compact_shell.dart' show PhoneTopRow;
 import '../theme/tokens.dart';
+import '../widgets/app_icon.dart';
 import '../widgets/empty_state.dart';
 import 'chats/files/attachment_ui.dart';
 import 'chats/people_list_pane.dart' show relativeTime;
@@ -168,9 +171,9 @@ class _AttachmentsScreenState extends ConsumerState<AttachmentsScreen> {
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               isDense: true,
-              prefixIcon: const Icon(Icons.search_rounded, size: 20),
+              prefixIcon: const AppIcon(Icons.search_rounded, size: 20),
               hintText: 'Search by file name, sender or subject',
-              suffixIcon: _search.text.isEmpty ? null : IconButton(tooltip: 'Clear', icon: const Icon(Icons.close_rounded, size: 18), onPressed: () => setState(_search.clear)),
+              suffixIcon: _search.text.isEmpty ? null : IconButton(tooltip: 'Clear', icon: const AppIcon(Icons.close_rounded, size: 18), onPressed: () => setState(_search.clear)),
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(AppShapes.full)),
             ),
           ),
@@ -191,14 +194,14 @@ class _AttachmentsScreenState extends ConsumerState<AttachmentsScreen> {
           tooltip: 'Kind of file',
           onSelected: (k) => setState(() => _kind = k),
           itemBuilder: (_) => [for (final k in FileKind.values) CheckedPopupMenuItem(value: k, checked: k == _kind, child: Text(k.label))],
-          child: Chip(avatar: const Icon(Icons.filter_list_rounded, size: 18), label: Text(_kind.label)),
+          child: Chip(avatar: const AppIcon(Icons.filter_list_rounded, size: 18), label: Text(_kind.label)),
         ),
         PopupMenuButton<FileOrder>(
           key: const ValueKey('attachments-order'),
           tooltip: 'Order',
           onSelected: (o) => setState(() => _order = o),
           itemBuilder: (_) => [for (final o in FileOrder.values) CheckedPopupMenuItem(value: o, checked: o == _order, child: Text(o.label))],
-          child: Chip(avatar: const Icon(Icons.sort_rounded, size: 18), label: Text(_order.label)),
+          child: Chip(avatar: const AppIcon(Icons.sort_rounded, size: 18), label: Text(_order.label)),
         ),
         FilterChip(
           key: const ValueKey('attachments-hide-decoration'),
@@ -209,7 +212,7 @@ class _AttachmentsScreenState extends ConsumerState<AttachmentsScreen> {
         IconButton(
           key: const ValueKey('attachments-view'),
           tooltip: _grid ? 'Show as a list' : 'Show as a grid',
-          icon: Icon(_grid ? Icons.view_list_rounded : Icons.grid_view_rounded),
+          icon: AppIcon(_grid ? Icons.view_list_rounded : Icons.grid_view_rounded),
           onPressed: () => setState(() => _grid = !_grid),
         ),
       ],
@@ -235,7 +238,94 @@ class _AttachmentsScreenState extends ConsumerState<AttachmentsScreen> {
       body = ListView.builder(
         padding: const EdgeInsets.symmetric(vertical: 4),
         itemCount: files.length,
-        itemBuilder: (context, i) => _Row(file: files[i], onOpenEmail: () => _openEmail(files[i])),
+        itemBuilder: (context, i) => _Row(file: files[i], onOpenEmail: () => _openEmail(files[i]), phone: compact, first: i == 0, last: i == files.length - 1),
+      );
+    }
+
+    if (compact) {
+      // The phone: its own search bar in the frame's place, Gmail's joined
+      // buttons, then chips for kind and order.
+      Widget drop(String label) => IgnorePointer(
+            child: ChoiceChip(label: Row(mainAxisSize: MainAxisSize.min, children: [Text(label), const SizedBox(width: 2), const AppIcon(Icons.arrow_drop_down_rounded, size: 18)]), selected: false, showCheckmark: false, onSelected: (_) {}),
+          );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PhoneTopRow(
+            field: Center(
+              child: TextField(
+                key: const ValueKey('attachments-search'),
+                controller: _search,
+                onChanged: (_) => setState(() {}),
+                style: TextStyle(fontSize: 16, color: scheme.onSurface),
+                decoration: InputDecoration(
+                  isCollapsed: true,
+                  filled: false,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                  hintText: 'Search by file name, sender or subject',
+                  hintMaxLines: 2,
+                  hintStyle: TextStyle(fontSize: 13, height: 1.2, color: scheme.onSurfaceVariant),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+            child: SegmentedButton<FileSource>(
+              key: const ValueKey('attachments-source'),
+              segments: const [
+                ButtonSegment(value: FileSource.all, label: Text('All')),
+                ButtonSegment(value: FileSource.chats, label: Text('Chats')),
+                ButtonSegment(value: FileSource.feed, label: Text('Feed')),
+              ],
+              selected: {_source},
+              onSelectionChanged: (s) => setState(() => _source = s.first),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+            child: Wrap(
+              spacing: 8,
+              children: [
+                PopupMenuButton<FileKind>(
+                  key: const ValueKey('attachments-kind'),
+                  tooltip: 'Kind of file',
+                  onSelected: (k) => setState(() => _kind = k),
+                  itemBuilder: (_) => [for (final k in FileKind.values) CheckedPopupMenuItem(value: k, checked: k == _kind, child: Text(k.label))],
+                  child: drop(_kind.label),
+                ),
+                PopupMenuButton<FileOrder>(
+                  key: const ValueKey('attachments-order'),
+                  tooltip: 'Order',
+                  onSelected: (o) => setState(() => _order = o),
+                  itemBuilder: (_) => [for (final o in FileOrder.values) CheckedPopupMenuItem(value: o, checked: o == _order, child: Text(o.label))],
+                  child: drop(_order.label),
+                ),
+                FilterChip(
+                  key: const ValueKey('attachments-hide-decoration'),
+                  label: Text(hidden == 0 ? 'Hide logos and signature pictures' : 'Hide logos and signature pictures ($hidden)'),
+                  selected: _hideDecoration,
+                  onSelected: (v) => setState(() => _hideDecoration = v),
+                ),
+              ],
+            ),
+          ),
+          PhoneBand(
+            all == null ? 'Attachments' : 'Attachments · ${files.length == 1 ? '1 file' : '${files.length} files'}',
+            textKey: const ValueKey('attachments-count'),
+            trailing: IconButton(
+              key: const ValueKey('attachments-view'),
+              tooltip: _grid ? 'Show as a list' : 'Show as a grid',
+              visualDensity: VisualDensity.compact,
+              icon: AppIcon(_grid ? Icons.view_list_rounded : Icons.grid_view_rounded, size: 20, color: scheme.onSurfaceVariant),
+              onPressed: () => setState(() => _grid = !_grid),
+            ),
+          ),
+          Expanded(child: body),
+        ],
       );
     }
 
@@ -275,9 +365,12 @@ class _AttachmentsScreenState extends ConsumerState<AttachmentsScreen> {
 }
 
 class _Row extends ConsumerWidget {
-  const _Row({required this.file, required this.onOpenEmail});
+  const _Row({required this.file, required this.onOpenEmail, this.phone = false, this.first = false, this.last = false});
   final FoundFile file;
   final VoidCallback onOpenEmail;
+  final bool phone;
+  final bool first;
+  final bool last;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -286,6 +379,29 @@ class _Row extends ConsumerWidget {
     final a = file.attachment;
     final style = FileTypeStyle.of(a.mimeType, a.fileName);
     final downloading = ref.watch(attachmentDownloadsProvider).contains(a.id);
+    if (phone) {
+      return PhoneSegItem(
+        first: first,
+        last: last,
+        child: PhoneItem(
+          tapKey: ValueKey('attachment-${a.id}'),
+          onTap: downloading ? null : () => openAttachment(context, ref, a),
+          leading: Padding(padding: const EdgeInsets.only(left: 4), child: AttachmentThumb(attachment: a, size: 44, radius: 10)),
+          title: a.fileName,
+          subtitle: [file.senderLabel, if (a.size > 0) formatFileSize(a.size), relativeTime(file.date)].join(' · '),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(key: ValueKey('attachment-email-${a.id}'), tooltip: 'Open the email it came with', visualDensity: VisualDensity.compact, onPressed: onOpenEmail, icon: AppIcon(Icons.mail_outline_rounded, color: scheme.onSurfaceVariant)),
+              if (downloading)
+                const Padding(padding: EdgeInsets.all(10), child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)))
+              else
+                IconButton(tooltip: 'Save as…', visualDensity: VisualDensity.compact, onPressed: () => saveAttachmentAs(context, ref, a), icon: AppIcon(Icons.download_rounded, color: scheme.onSurfaceVariant)),
+            ],
+          ),
+        ),
+      );
+    }
     return ListTile(
       key: ValueKey('attachment-${a.id}'),
       leading: AttachmentThumb(attachment: a, size: 44, radius: AppShapes.sm),
@@ -304,11 +420,11 @@ class _Row extends ConsumerWidget {
             decoration: BoxDecoration(color: style.color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(AppShapes.full)),
             child: Text(style.label, style: text.labelSmall!.copyWith(color: style.color, fontWeight: FontWeight.w700, letterSpacing: 0.5)),
           ),
-          IconButton(key: ValueKey('attachment-email-${a.id}'), tooltip: 'Open the email it came with', onPressed: onOpenEmail, icon: const Icon(Icons.mail_outline_rounded, size: 20)),
+          IconButton(key: ValueKey('attachment-email-${a.id}'), tooltip: 'Open the email it came with', onPressed: onOpenEmail, icon: const AppIcon(Icons.mail_outline_rounded, size: 20)),
           if (downloading)
             const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)))
           else
-            IconButton(tooltip: 'Save as…', onPressed: () => saveAttachmentAs(context, ref, a), icon: const Icon(Icons.download_rounded, size: 20)),
+            IconButton(tooltip: 'Save as…', onPressed: () => saveAttachmentAs(context, ref, a), icon: const AppIcon(Icons.download_rounded, size: 20)),
         ],
       ),
       onTap: downloading ? null : () => openAttachment(context, ref, a),

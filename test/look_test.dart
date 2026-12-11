@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:convomail/app/destinations.dart';
 import 'package:convomail/app/layout.dart';
+import 'package:convomail/app/onboarding.dart';
 import 'package:convomail/domain/timely_extractor.dart';
 import 'package:convomail/helper/helper_sync.dart';
 import 'package:convomail/mail/models.dart';
@@ -62,6 +63,12 @@ void main() {
     }
     await roboto.load();
     await (FontLoader('MaterialIcons')..addFont(bytes('${dir.path}/materialicons-regular.otf'))).load();
+    // The phone's own: Google Sans and Google's outlined pictures.
+    final sans = FontLoader('Google Sans')
+      ..addFont(bytes('assets/fonts/GoogleSans.ttf'))
+      ..addFont(bytes('assets/fonts/GoogleSans-Italic.ttf'));
+    await sans.load();
+    await (FontLoader('MaterialSymbolsOutlined')..addFont(bytes('assets/fonts/MaterialSymbolsOutlined.ttf'))).load();
     final segoe = File(r'C:\Windows\Fonts\SegUIVar.ttf');
     if (segoe.existsSync()) {
       await (FontLoader('Segoe UI Variable Text')..addFont(bytes(segoe.path))).load();
@@ -131,7 +138,7 @@ void main() {
     await db.refreshDirtyRows();
   }
 
-  Future<void> shoot(WidgetTester tester, String name, {required Size size, required bool phone, double textScale = 1}) async {
+  Future<void> shoot(WidgetTester tester, String name, {required Size size, required bool phone, double textScale = 1, Destination opensOn = Destination.today, Future<void> Function(ProviderContainer c)? then, bool light = false, bool firstStart = false}) async {
     tester.view.physicalSize = size * 2;
     tester.view.devicePixelRatio = 2;
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
@@ -139,7 +146,7 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     addTearDown(db.close);
     final store = InMemorySettingsStore();
-    await store.putSetting('appearance.themeMode', 'dark');
+    await store.putSetting('appearance.themeMode', light ? 'light' : 'dark');
     final c = ProviderContainer(
       overrides: [
         settingsStoreProvider.overrideWith((ref) => store),
@@ -148,15 +155,20 @@ void main() {
         transportFactoryProvider.overrideWith((ref) => () => imap),
         helperHttpProvider.overrideWith((ref) => FakeHelper().call),
         htmlRendererProvider.overrideWith((ref) => (context, html, {maxHeight = 1200}) => PlainHtmlFallback(html: html)),
-        destinationProvider.overrideWith(() => DestinationNotifier(initial: Destination.today)),
+        destinationProvider.overrideWith(() => DestinationNotifier(initial: opensOn)),
         forceCompactProvider.overrideWith((ref) => phone ? true : null),
         isTouchDeviceProvider.overrideWith((ref) => phone),
+        if (firstStart) showOnboardingProvider.overrideWith((ref) => true),
       ],
     );
     addTearDown(c.dispose);
     final key = GlobalKey();
     await tester.pumpWidget(RepaintBoundary(key: key, child: UncontrolledProviderScope(container: c, child: const PrecisApp(startSync: false))));
     await tester.pumpAndSettle();
+    if (then != null) {
+      await then(c);
+      await tester.pumpAndSettle();
+    }
     await tester.runAsync(() async {
       final boundary = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
       final image = await boundary.toImage(pixelRatio: 2);
@@ -207,6 +219,76 @@ void main() {
       await shoot(tester, 'phone-quiet', size: const Size(412, 915), phone: true, textScale: 1.3);
       debugDefaultTargetPlatformOverride = null;
     });
+
+    testWidgets('phone: first start', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      await tester.runAsync(fonts);
+      await tester.runAsync(() async {
+        db = testDatabase();
+        imap = FakeMailTransport();
+      });
+      await shoot(tester, 'phone-first-start', size: const Size(412, 915), phone: true, textScale: 1.3, firstStart: true);
+      debugDefaultTargetPlatformOverride = null;
+    });
+
+    // The other phone pages, one picture each.
+    Future<void> page(WidgetTester tester, String name, Destination opensOn, {Future<void> Function(ProviderContainer c)? then, double height = 915, bool light = false}) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      await tester.runAsync(fonts);
+      await tester.runAsync(() => fill(close: false));
+      await shoot(tester, name, size: Size(412, height), phone: true, textScale: 1.3, opensOn: opensOn, then: then, light: light);
+      debugDefaultTargetPlatformOverride = null;
+    }
+
+    Future<void> tap(WidgetTester tester, Finder f) async {
+      await tester.tap(f.first);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('phone: the Précis page in the light theme', (tester) async => page(tester, 'phone-light', Destination.today, light: true));
+    testWidgets('phone: the side menu', (tester) async => page(tester, 'phone-menu', Destination.today, then: (_) => tap(tester, find.byKey(const ValueKey('compact-menu')))));
+    testWidgets('phone: Focus', (tester) async => page(tester, 'phone-focus', Destination.focus));
+    testWidgets('phone: Chats', (tester) async => page(tester, 'phone-chats', Destination.chats));
+    testWidgets('phone: Chats with its filters', (tester) async => page(tester, 'phone-chats-filters', Destination.chats, then: (_) => tap(tester, find.byKey(const ValueKey('filter-menu')))));
+    testWidgets('phone: Chats with a row picked', (tester) async => page(tester, 'phone-chats-picked', Destination.chats, then: (_) => tap(tester, find.byKey(const ValueKey('row-pick-c:renee@booking.example')))));
+    testWidgets('phone: search', (tester) async => page(tester, 'phone-search', Destination.chats, then: (_) async {
+          await tap(tester, find.byKey(const ValueKey('compact-search')));
+          await tester.enterText(find.byKey(const ValueKey('top-search')), 'spring');
+          await tester.pump(const Duration(milliseconds: 600));
+        }));
+    testWidgets('phone: Feed', (tester) async => page(tester, 'phone-feed', Destination.feed));
+    testWidgets('phone: Noise', (tester) async => page(tester, 'phone-noise', Destination.noise));
+    testWidgets('phone: Attachments', (tester) async => page(tester, 'phone-attachments', Destination.attachments));
+    testWidgets('phone: a conversation', (tester) async => page(tester, 'phone-conversation', Destination.chats, then: (_) => tap(tester, find.text('Renee Calloway'))));
+    testWidgets('phone: an open email', (tester) async => page(tester, 'phone-email', Destination.focus, then: (_) => tap(tester, find.text('Say yes or no to the Charlotte date.'))));
+    testWidgets('phone: writing', (tester) async => page(tester, 'phone-compose', Destination.chats, then: (_) => tap(tester, find.byKey(const ValueKey('compact-compose')))));
+    testWidgets('phone: a reply, with the format bar', (tester) async => page(tester, 'phone-reply', Destination.focus, then: (_) async {
+          await tap(tester, find.text('Say yes or no to the Charlotte date.'));
+          await tap(tester, find.byKey(const ValueKey('mail-reply')));
+          await tap(tester, find.byKey(const ValueKey('compose-more')));
+          await tap(tester, find.byKey(const ValueKey('compose-formatting')));
+        }));
+    testWidgets('phone: the menu while writing', (tester) async => page(tester, 'phone-compose-menu', Destination.focus, then: (_) async {
+          await tap(tester, find.text('Say yes or no to the Charlotte date.'));
+          await tap(tester, find.byKey(const ValueKey('mail-reply-all')));
+          await tap(tester, find.byKey(const ValueKey('compose-more')));
+        }));
+    testWidgets('phone: Settings', (tester) async => page(tester, 'phone-settings', Destination.settings));
+    testWidgets('phone: Settings, accounts', (tester) async => page(tester, 'phone-set-accounts', Destination.settings, then: (_) => tap(tester, find.byKey(const ValueKey('settings-row-accounts')))));
+    testWidgets('phone: Settings, devices', (tester) async => page(tester, 'phone-set-devices', Destination.settings, then: (_) => tap(tester, find.byKey(const ValueKey('settings-row-devices')))));
+    testWidgets('phone: Settings, assistant', (tester) async => page(tester, 'phone-set-assistant', Destination.settings, then: (_) => tap(tester, find.byKey(const ValueKey('settings-row-assistant')))));
+    testWidgets('phone: Settings, appearance', (tester) async => page(tester, 'phone-set-appearance', Destination.settings, then: (_) => tap(tester, find.byKey(const ValueKey('settings-row-appearance')))));
+    testWidgets('phone: Settings, notifications', (tester) async => page(tester, 'phone-set-notifications', Destination.settings, then: (_) => tap(tester, find.byKey(const ValueKey('settings-row-notifications')))));
+    testWidgets('phone: Settings, privacy', (tester) async => page(tester, 'phone-set-privacy', Destination.settings, then: (_) => tap(tester, find.byKey(const ValueKey('settings-row-privacy')))));
+    testWidgets('phone: Settings, peopleGroups', (tester) async => page(tester, 'phone-set-peopleGroups', Destination.settings, then: (_) => tap(tester, find.byKey(const ValueKey('settings-row-peopleGroups')))));
+    testWidgets('phone: Settings, feeds', (tester) async => page(tester, 'phone-set-feeds', Destination.settings, then: (_) => tap(tester, find.byKey(const ValueKey('settings-row-feeds')))));
+    testWidgets('phone: Settings, contacts', (tester) async => page(tester, 'phone-set-contacts', Destination.settings, then: (_) => tap(tester, find.byKey(const ValueKey('settings-row-contacts')))));
+    testWidgets('phone: Settings, calendar', (tester) async => page(tester, 'phone-set-calendar', Destination.settings, then: (_) => tap(tester, find.byKey(const ValueKey('settings-row-calendar')))));
+    testWidgets('phone: Settings, about', (tester) async => page(tester, 'phone-set-about', Destination.settings, then: (_) async {
+          await tester.drag(find.byKey(const PageStorageKey('settings-list')), const Offset(0, -400));
+          await tester.pumpAndSettle();
+          await tap(tester, find.byKey(const ValueKey('settings-row-about')));
+        }));
 
     testWidgets('PC, a flight tomorrow', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;

@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:pasteboard/pasteboard.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import '../../../theme/phone_theme.dart';
+import '../../../widgets/app_icon.dart';
 
 /// Owns the editor document for one composition and exports it (spec 4.4:
 /// block-based editor with headings, lists, bold/italic/underline, inline
@@ -121,6 +123,18 @@ class ComposeEditorController extends ChangeNotifier {
 
   Future<void> insertImage(String path) => editorState.insertImageNode(path);
 
+  /// Nothing is written yet above the signature: "Compose email" waits there.
+  bool get showsHint {
+    final all = editorState.document.root.children;
+    final first = all.firstOrNull;
+    if (first == null || first.type != ParagraphBlockKeys.type || !(first.delta?.isEmpty ?? true)) return false;
+    for (final n in all.skip(1)) {
+      if (_signature.contains(n)) continue;
+      if (n.type == ImageBlockKeys.type || n.children.isNotEmpty || (n.delta?.toPlainText().trim() ?? '').isNotEmpty) return false;
+    }
+    return true;
+  }
+
   @override
   void dispose() {
     editorState.dispose();
@@ -141,7 +155,11 @@ class ComposeEditor extends StatefulWidget {
     this.onEscape,
     this.focusNode,
     this.touch = false,
+    this.onCloseToolbar,
   });
+
+  /// The X at the end of the phone's format bar.
+  final VoidCallback? onCloseToolbar;
 
   /// On a phone: larger words, and the phone's own handles for moving the
   /// cursor and picking words.
@@ -169,6 +187,148 @@ class ComposeEditor extends StatefulWidget {
 
 class _ComposeEditorState extends State<ComposeEditor> {
   EditorState get _es => widget.controller.editorState;
+
+  /// On the phone's format bar: the row of colors that is open, if one is
+  /// (the text's color, or its highlight).
+  String? _palette;
+
+  static const _textColors = ['0xff9aa0a6', '0xffd93025', '0xffe8710a', '0xfff9ab00', '0xff188038', '0xff12b5cb', '0xff1a73e8', '0xff9334e6', '0xffe52592'];
+  static const _highlights = ['0xfffff475', '0xffccff90', '0xffa7ffeb', '0xffaecbfa', '0xffd7aefb', '0xfffdcfe8', '0xfffbbc04', '0xffe8eaed'];
+
+  bool _hasColor(String key) {
+    final sel = _es.selection;
+    if (sel == null) return false;
+    if (_es.toggledStyle[key] != null) return true;
+    return _es.getDeltaAttributeValueInSelection<String>(key, sel) != null;
+  }
+
+  /// Colors the picked words, or what is typed next when nothing is picked.
+  void _color(String key, String? hex) {
+    final sel = _es.selection;
+    if (sel != null) {
+      if (sel.isCollapsed) {
+        _es.updateToggledStyle(key, hex);
+      } else {
+        _es.formatDelta(sel, {key: hex});
+      }
+    }
+    setState(() => _palette = null);
+  }
+
+  /// Gmail's "clear formatting": the picked words go back to plain, and a
+  /// list or quote goes back to an ordinary line.
+  Future<void> _clear() async {
+    final sel = _es.selection;
+    if (sel == null) return;
+    const flags = ['bold', 'italic', 'underline', 'strikethrough', 'code'];
+    const colors = ['font_color', 'bg_color'];
+    if (sel.isCollapsed) {
+      for (final k in flags) {
+        if (_es.toggledStyle[k] == true) _es.updateToggledStyle(k, false);
+      }
+      for (final k in colors) {
+        if (_es.toggledStyle[k] != null) _es.updateToggledStyle(k, null);
+      }
+    } else {
+      await _es.formatDelta(sel, {for (final k in [...flags, ...colors]) k: null});
+    }
+    final n = _currentNode();
+    if (n != null && n.delta != null && n.type != ParagraphBlockKeys.type) {
+      await _es.formatNode(null, (node) => node.delta == null ? node.copyWith() : node.copyWith(type: ParagraphBlockKeys.type, attributes: {blockComponentDelta: node.delta!.toJson()}));
+    }
+    _es.selection = _es.selection;
+    if (mounted) setState(() {});
+  }
+
+  /// Highlighted words are drawn dark while writing, as the person who gets
+  /// the email will see them, so they can be read on a dark page too.
+  InlineSpan _spans(BuildContext context, Node node, int index, TextInsert text, TextSpan before, TextSpan after) {
+    final a = text.attributes;
+    var span = after;
+    if (a != null && a[AppFlowyRichTextKeys.backgroundColor] != null && a[AppFlowyRichTextKeys.textColor] == null) {
+      span = TextSpan(text: after.text, style: (after.style ?? const TextStyle()).copyWith(color: const Color(0xFF202124)), recognizer: after.recognizer, children: after.children);
+    }
+    return mobileTextSpanDecoratorForAttribute(context, node, index, text, before, span);
+  }
+
+  /// Gmail's format bar: 48 tall, over the keyboard.
+  Widget _gmailBar(ColorScheme scheme, PhoneLook look) {
+    Widget b(IconData icon, String tip, bool on, VoidCallback tap, {String? k}) => Tooltip(
+          message: tip,
+          child: InkWell(
+            key: k == null ? null : ValueKey(k),
+            borderRadius: BorderRadius.circular(8),
+            onTap: tap,
+            child: Container(
+              width: 36,
+              height: 36,
+              margin: const EdgeInsets.symmetric(horizontal: 1),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(color: on ? scheme.secondaryContainer : null, borderRadius: BorderRadius.circular(8)),
+              child: AppIcon(icon, size: 22, color: on ? scheme.onSecondaryContainer : scheme.onSurface),
+            ),
+          ),
+        );
+    Widget swatch(String key, String? hex) => Tooltip(
+          message: hex == null ? 'No color' : 'Color',
+          child: InkWell(
+            key: ValueKey('format-swatch-${hex ?? 'none'}'),
+            customBorder: const CircleBorder(),
+            onTap: () => _color(key, hex),
+            child: Container(
+              width: 30,
+              height: 30,
+              margin: const EdgeInsets.symmetric(horizontal: 5),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: hex == null ? null : Color(int.parse(hex)), border: Border.all(color: scheme.outline)),
+              child: hex == null ? AppIcon(Icons.format_color_reset_rounded, size: 18, color: scheme.onSurface) : null,
+            ),
+          ),
+        );
+    final palette = _palette;
+    return Container(
+      key: const ValueKey('format-bar'),
+      height: 48,
+      color: look.bar,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      child: ListenableBuilder(
+        listenable: Listenable.merge([_es.selectionNotifier, _es.toggledStyleNotifier]),
+        builder: (context, _) => Row(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: palette != null
+                      ? [
+                          b(Icons.arrow_back_rounded, 'Back', false, () => setState(() => _palette = null), k: 'format-palette-back'),
+                          swatch(palette, null),
+                          for (final c in palette == AppFlowyRichTextKeys.textColor ? _textColors : _highlights) swatch(palette, c),
+                        ]
+                      : [
+                          b(Icons.format_bold_rounded, 'Bold', _hasAttr(AppFlowyRichTextKeys.bold), () => _es.toggleAttribute(AppFlowyRichTextKeys.bold), k: 'format-bold'),
+                          b(Icons.format_italic_rounded, 'Italic', _hasAttr(AppFlowyRichTextKeys.italic), () => _es.toggleAttribute(AppFlowyRichTextKeys.italic), k: 'format-italic'),
+                          b(Icons.format_underlined_rounded, 'Underline', _hasAttr(AppFlowyRichTextKeys.underline), () => _es.toggleAttribute(AppFlowyRichTextKeys.underline), k: 'format-underline'),
+                          b(Icons.format_color_text_rounded, 'Text color', _hasColor(AppFlowyRichTextKeys.textColor), () => setState(() => _palette = AppFlowyRichTextKeys.textColor), k: 'format-text-color'),
+                          b(Icons.format_color_fill_rounded, 'Highlight', _hasColor(AppFlowyRichTextKeys.backgroundColor), () => setState(() => _palette = AppFlowyRichTextKeys.backgroundColor), k: 'format-highlight'),
+                          Container(width: 1, height: 24, margin: const EdgeInsets.symmetric(horizontal: 4), color: scheme.outlineVariant),
+                          b(Icons.format_list_bulleted_rounded, 'Bulleted list', _isBlock(BulletedListBlockKeys.type), () => _setBlock(BulletedListBlockKeys.type), k: 'format-bullets'),
+                          b(Icons.format_list_numbered_rounded, 'Numbered list', _isBlock(NumberedListBlockKeys.type), () => _setBlock(NumberedListBlockKeys.type), k: 'format-numbers'),
+                          b(Icons.format_quote_rounded, 'Quote', _isBlock(QuoteBlockKeys.type), () => _setBlock(QuoteBlockKeys.type), k: 'format-quote'),
+                          b(Icons.format_clear_rounded, 'Clear formatting', false, _clear, k: 'format-clear'),
+                        ],
+                ),
+              ),
+            ),
+            b(Icons.close_rounded, 'Hide format bar', false, () {
+              setState(() => _palette = null);
+              widget.onCloseToolbar?.call();
+            }, k: 'format-close'),
+          ],
+        ),
+      ),
+    );
+  }
 
   late final List<CommandShortcutEvent> _commands = [
     CommandShortcutEvent(
@@ -256,8 +416,10 @@ class _ComposeEditorState extends State<ComposeEditor> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
+    // The phone's look: Gmail's writing area.
+    final look = PhoneLook.of(context);
     final words = TextStyleConfiguration(
-      text: text.bodyLarge!.copyWith(fontSize: widget.touch ? 17 : 15, height: 1.5, color: scheme.onSurface),
+      text: text.bodyLarge!.copyWith(fontSize: look != null ? 16 : (widget.touch ? 17 : 15), height: 1.5, color: scheme.onSurface),
       bold: const TextStyle(fontWeight: FontWeight.w700),
       href: TextStyle(color: scheme.primary, decoration: TextDecoration.underline),
       code: TextStyle(fontFamily: widget.touch ? 'monospace' : 'Cascadia Mono', backgroundColor: scheme.surfaceContainerHigh),
@@ -266,7 +428,8 @@ class _ComposeEditorState extends State<ComposeEditor> {
     // is told which it is, so a phone gets its own cursor handles.
     final style = widget.touch
         ? EditorStyle.mobile(
-            padding: const EdgeInsets.fromLTRB(4, 8, 4, 12),
+            padding: look != null ? const EdgeInsets.fromLTRB(16, 12, 16, 12) : const EdgeInsets.fromLTRB(4, 8, 4, 12),
+            textSpanDecorator: look != null ? _spans : null,
             cursorColor: scheme.primary,
             dragHandleColor: scheme.primary,
             selectionColor: scheme.primary.withValues(alpha: 0.22),
@@ -290,6 +453,31 @@ class _ComposeEditorState extends State<ComposeEditor> {
     );
     // The formatting bar sits flat along the bottom of the writing area and
     // only when asked for, so it never covers what is being written.
+    if (look != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: ListenableBuilder(
+              listenable: widget.controller,
+              child: editor,
+              builder: (context, child) => Stack(
+                children: [
+                  Positioned.fill(child: child!),
+                  if (widget.controller.showsHint)
+                    Positioned(
+                      left: 16,
+                      top: 12,
+                      child: IgnorePointer(child: Text('Compose email', key: const ValueKey('compose-hint'), style: words.text.copyWith(color: scheme.onSurfaceVariant))),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (widget.showToolbar) _gmailBar(scheme, look),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -336,7 +524,7 @@ class _ComposeEditorState extends State<ComposeEditor> {
         foregroundColor: scheme.onSurfaceVariant,
         backgroundColor: active ? scheme.secondaryContainer : null,
       ),
-      icon: Icon(icon),
+      icon: AppIcon(icon),
     );
   }
 

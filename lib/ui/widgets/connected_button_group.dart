@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../theme/phone_theme.dart';
 import '../theme/tokens.dart';
+import 'app_icon.dart';
 
 /// One segment of a [ConnectedButtonGroup].
 class ButtonGroupItem<T> {
@@ -35,6 +37,50 @@ class ConnectedButtonGroup<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
+    if (PhoneLook.of(context) != null) {
+      // Gmail's joined buttons: one outlined pill, the picked part tinted
+      // with a check in front of its word.
+      return Container(
+        height: 40,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(border: Border.all(color: scheme.outline), borderRadius: BorderRadius.circular(20)),
+        child: Row(
+          mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+          children: [
+            for (var i = 0; i < items.length; i++)
+              () {
+                final item = items[i];
+                final on = item.value == selected;
+                final part = Material(
+                  color: on ? scheme.secondaryContainer : Colors.transparent,
+                  child: InkWell(
+                    onTap: () => onSelected(item.value),
+                    child: Semantics(
+                      button: true,
+                      selected: on,
+                      label: item.label,
+                      child: Container(
+                        height: 40,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: BoxDecoration(border: i == 0 ? null : Border(left: BorderSide(color: scheme.outline))),
+                        child: Row(
+                          mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (on) ...[AppIcon(Icons.check_rounded, size: 18, color: scheme.onSecondaryContainer), const SizedBox(width: 6)],
+                            Flexible(child: Text(item.label, maxLines: 1, softWrap: false, overflow: TextOverflow.fade, style: text.labelLarge!.copyWith(fontSize: 14, fontWeight: FontWeight.w500, color: on ? scheme.onSecondaryContainer : scheme.onSurface))),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+                return expand ? Expanded(child: part) : part;
+              }(),
+          ],
+        ),
+      );
+    }
     final children = <Widget>[];
     for (var i = 0; i < items.length; i++) {
       final item = items[i];
@@ -73,7 +119,7 @@ class ConnectedButtonGroup<T> extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     if (item.icon != null) ...[
-                      Icon(item.icon, size: 18, color: isSelected ? scheme.onPrimary : scheme.onSurfaceVariant),
+                      AppIcon(item.icon, size: 18, color: isSelected ? scheme.onPrimary : scheme.onSurfaceVariant),
                       const SizedBox(width: 6),
                     ],
                     Text(

@@ -10,7 +10,9 @@ import '../../store/classification_queries.dart';
 import '../../store/database.dart';
 import '../../store/mail_queries.dart';
 import '../../sync/classification_service.dart';
+import '../theme/phone_theme.dart';
 import '../theme/tokens.dart';
+import 'app_icon.dart';
 
 /// The soft pink that marks Focus everywhere it shows.
 const focusColor = Color(0xFFF48FB1);
@@ -36,6 +38,34 @@ class ReadingLine extends ConsumerWidget {
     if (line.isEmpty) {
       return Align(alignment: Alignment.centerRight, child: why);
     }
+    if (PhoneLook.of(context) != null) {
+      // Where Gmail puts its summary: a tinted box with the spark at its left.
+      final on = scheme.onPrimaryContainer;
+      return Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Container(
+          key: ValueKey('reading-$messageId'),
+          padding: const EdgeInsets.fromLTRB(14, 10, 4, 10),
+          decoration: BoxDecoration(color: scheme.primaryContainer, borderRadius: BorderRadius.circular(16)),
+          child: Row(
+            children: [
+              AppIcon(Icons.auto_awesome_rounded, size: 20, fill: 1, color: on),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    text: line,
+                    children: [if (item.inFocus && (item.reading?.due != null)) TextSpan(text: ' Needed by ${dueLabel(item.reading!.due!)}.', style: const TextStyle(fontWeight: FontWeight.w700))],
+                  ),
+                  style: TextStyle(fontSize: 14, height: 1.4, color: on),
+                ),
+              ),
+              IconTheme.merge(data: IconThemeData(color: on), child: why),
+            ],
+          ),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.only(top: AppSpace.sm),
       child: Container(
@@ -45,7 +75,7 @@ class ReadingLine extends ConsumerWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Icon(Icons.auto_awesome_rounded, size: 16, color: scheme.primary),
+            AppIcon(Icons.auto_awesome_rounded, size: 16, color: scheme.primary),
             const SizedBox(width: 8),
             Expanded(
               child: Column(
@@ -63,6 +93,22 @@ class ReadingLine extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// The same as [dueLabel], short enough for a small tag on a phone row: the time when it
+/// is due today, else only the day ("tomorrow", "Fri", "Nov 20").
+String dueShort(DateTime due, {DateTime? now}) {
+  final n = now ?? DateTime.now();
+  final l = due.toLocal();
+  final days = DateTime(l.year, l.month, l.day).difference(DateTime(n.year, n.month, n.day)).inDays;
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const week = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  return switch (days) {
+    0 => clockTime(l),
+    1 => 'tomorrow',
+    > 1 && < 7 => week[l.weekday - 1],
+    _ => '${months[l.month - 1]} ${l.day}',
+  };
 }
 
 /// "3:00 PM", "tomorrow 3:00 PM", "Fri 3:00 PM", "Mar 14".
@@ -149,7 +195,7 @@ class WhyButton extends ConsumerWidget {
       key: ValueKey('why-${item.id}'),
       tooltip: 'Why this is here',
       visualDensity: VisualDensity.compact,
-      icon: Icon(Icons.help_outline_rounded, size: 18, color: scheme.onSurfaceVariant),
+      icon: AppIcon(Icons.help_outline_rounded, size: 18, color: scheme.onSurfaceVariant),
       onPressed: () => showDialog<void>(context: context, builder: (_) => WhyDialog(messageId: item.id)),
     );
   }

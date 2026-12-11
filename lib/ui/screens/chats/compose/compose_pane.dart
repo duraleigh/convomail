@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/compose_state.dart';
 import '../../../../store/compose_queries.dart';
 import '../../../../store/database.dart';
+import '../../../theme/phone_theme.dart';
+import '../../../widgets/app_icon.dart';
 import 'compose_form.dart';
 
 final latestNewDraftProvider = StreamProvider<Draft?>((ref) => ref.watch(databaseProvider).watchLatestNewDraft());
@@ -24,7 +26,7 @@ class ComposePane extends ConsumerWidget {
       // Runs to the window's own edges: no inset border of its own.
       padding: EdgeInsets.zero,
       child: Material(
-        color: scheme.surfaceContainerLowest,
+        color: PhoneLook.of(context)?.row ?? scheme.surfaceContainerLowest,
         borderRadius: BorderRadius.zero,
         clipBehavior: Clip.antiAlias,
         child: draft.when(
@@ -42,10 +44,10 @@ class ComposePane extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
               child: Row(
                 children: [
-                  Icon(Icons.edit_outlined, color: scheme.primary),
+                  AppIcon(Icons.edit_outlined, color: scheme.primary),
                   const SizedBox(width: 10),
                   Expanded(child: Text(d != null && !request.isPrefilled ? 'Draft' : 'New message', style: text.titleLarge)),
-                  IconButton(tooltip: 'Close (Esc)', onPressed: () => ref.read(composeProvider.notifier).close(), icon: const Icon(Icons.close_rounded)),
+                  IconButton(tooltip: 'Close (Esc)', onPressed: () => ref.read(composeProvider.notifier).close(), icon: const AppIcon(Icons.close_rounded)),
                 ],
               ),
             ),

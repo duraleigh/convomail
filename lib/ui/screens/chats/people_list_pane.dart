@@ -23,7 +23,10 @@ import '../../../store/people_queries.dart';
 import '../../../store/planner_queries.dart';
 import '../../../sync/classification_service.dart';
 import '../../../sync/row_actions.dart';
+import '../../phone/phone_parts.dart';
+import '../../theme/phone_theme.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/category_color.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/grouped_list.dart';
@@ -48,6 +51,11 @@ class PeopleListPane extends ConsumerStatefulWidget {
 class _PeopleListPaneState extends ConsumerState<PeopleListPane> {
   final _listFocus = FocusNode(debugLabel: 'people-list');
   bool _autoOpened = false;
+
+  /// On a phone: whether the row of filter chips is showing. Until it is
+  /// opened or closed by hand, it shows whenever a filter or an order other
+  /// than the usual one is in effect.
+  bool? _filtersShown;
 
   /// Picking rows one by one: from the third, offer to pick them all, once
   /// per selection.
@@ -364,7 +372,7 @@ class _PeopleListPaneState extends ConsumerState<PeopleListPane> {
                   SimpleDialogOption(
                     onPressed: () => Navigator.pop(ctx, n),
                     child: Row(children: [
-                      Icon(n == row.category ? Icons.radio_button_checked : Icons.radio_button_off, size: 18),
+                      AppIcon(n == row.category ? Icons.radio_button_checked : Icons.radio_button_off, size: 18),
                       const SizedBox(width: 10),
                       Text(n),
                     ]),
@@ -388,10 +396,106 @@ class _PeopleListPaneState extends ConsumerState<PeopleListPane> {
     }
   }
 
+  /// The top of the list on a phone: Gmail's row of filter chips (when
+  /// shown), then the grey line naming the list. While rows are picked, the
+  /// bar of actions instead.
+  List<Widget> _phoneTop(InboxMode mode, PeopleFilter filter, PeopleSort sort, Set<String> picked, List<PeopleRow> list) {
+    final scheme = Theme.of(context).colorScheme;
+    if (picked.isNotEmpty) {
+      Widget act(String key, String tip, IconData icon, BulkAction a) => IconButton(key: ValueKey(key), tooltip: tip, icon: AppIcon(icon), onPressed: () => _bulk(a, list));
+      final canMerge = list.where((r) => picked.contains(r.rowKey) && !r.isGroup && r.identityKey != 'me').length >= 2;
+      return [
+        PhoneAppBar(
+          key: const ValueKey('selection-bar'),
+          color: scheme.secondaryContainer,
+          foreground: scheme.onSecondaryContainer,
+          backIcon: Icons.close_rounded,
+          backTooltip: 'Clear selection',
+          onBack: () => ref.read(multiSelectProvider.notifier).clear(),
+          title: '${picked.length}',
+          actions: [
+            if (mode != InboxMode.people) act('bulk-move-chats', 'Move to Chats', Icons.chat_bubble_outline_rounded, BulkAction.moveToChats),
+            if (mode != InboxMode.feed) act('bulk-move-feed', 'Move to Feed', Icons.rss_feed_rounded, BulkAction.moveToFeed),
+            if (mode != InboxMode.noise) act('bulk-move-noise', 'Move to Noise', Icons.volume_off_outlined, BulkAction.moveToNoise),
+            if (canMerge) act('bulk-merge', 'Merge into one person', Icons.merge_rounded, BulkAction.merge),
+            act('bulk-read', 'Mark as read', Icons.mark_email_read_outlined, BulkAction.markRead),
+            act('bulk-archive', 'Archive', Icons.archive_outlined, BulkAction.archive),
+          ],
+        ),
+      ];
+    }
+    if (ref.watch(searchActiveProvider)) return const [];
+    final shown = _filtersShown ?? (filter != PeopleFilter.all || sort != PeopleSort.newest);
+    final scope = ref.watch(accountScopeProvider);
+    final current = (ref.watch(accountsProvider).value ?? const []).where((a) => a.id == scope).firstOrNull;
+    final name = filter == PeopleFilter.sent ? 'Sent' : mode.label;
+    Widget chip(PeopleFilter f) => ChoiceChip(
+          key: ValueKey('chip-${f.name}'),
+          label: Text(_filterLabels[f]!),
+          selected: f == filter,
+          showCheckmark: false,
+          onSelected: (_) => ref.read(peopleFilterProvider.notifier).select(f == filter ? PeopleFilter.all : f),
+        );
+    return [
+      if (shown)
+        Padding(
+          key: const ValueKey('filter-chips'),
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+          child: Wrap(
+            spacing: 8,
+            children: [
+              PopupMenuButton<PeopleSort>(
+                key: const ValueKey('chip-sort'),
+                tooltip: 'Order',
+                onSelected: (v) => ref.read(peopleSortProvider.notifier).select(v),
+                itemBuilder: (context) => [
+                  for (final v in PeopleSort.values)
+                    PopupMenuItem(
+                      key: ValueKey('menu-$v'),
+                      value: v,
+                      child: Row(children: [Expanded(child: Text(_sortLabels[v]!)), if (v == sort) AppIcon(Icons.check_rounded, size: 20, color: scheme.primary)]),
+                    ),
+                ],
+                child: IgnorePointer(
+                  child: ChoiceChip(
+                    label: Row(mainAxisSize: MainAxisSize.min, children: [Text(_sortLabels[sort]!), const SizedBox(width: 2), const AppIcon(Icons.arrow_drop_down_rounded, size: 18)]),
+                    selected: true,
+                    showCheckmark: false,
+                    onSelected: (_) {},
+                  ),
+                ),
+              ),
+              for (final f in PeopleFilter.values) chip(f),
+            ],
+          ),
+        ),
+      PhoneBand(
+        current == null ? name : '$name · ${current.email}',
+        trailing: InkWell(
+          key: const ValueKey('filter-menu'),
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => setState(() => _filtersShown = !shown),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AppIcon(shown ? Icons.filter_list_rounded : Icons.tune_rounded, size: 20, color: scheme.onSurfaceVariant),
+                const SizedBox(width: 6),
+                Text(shown ? 'Hide filters' : 'Filters', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
+    final phone = PhoneLook.of(context) != null;
     final mode = ref.watch(inboxModeProvider);
     final filter = ref.watch(peopleFilterProvider);
     final sort = ref.watch(peopleSortProvider).value ?? PeopleSort.newest;
@@ -414,6 +518,7 @@ class _PeopleListPaneState extends ConsumerState<PeopleListPane> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (phone) ..._phoneTop(mode, filter, sort, picked, rows.value ?? const []) else
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 14, 8, 0),
           child: Row(
@@ -450,8 +555,8 @@ class _PeopleListPaneState extends ConsumerState<PeopleListPane> {
                 key: const ValueKey('search-button'),
                 tooltip: 'Search (Ctrl+F)',
                 isSelected: ref.watch(searchBarShownProvider),
-                icon: const Icon(Icons.search_rounded),
-                selectedIcon: Icon(Icons.search_rounded, color: scheme.primary),
+                icon: const AppIcon(Icons.search_rounded),
+                selectedIcon: AppIcon(Icons.search_rounded, color: scheme.primary),
                 onPressed: () => ref.read(searchOpenProvider.notifier).toggle(),
               ),
               PopupMenuButton<Object>(
@@ -462,8 +567,8 @@ class _PeopleListPaneState extends ConsumerState<PeopleListPane> {
                   if (v is PeopleSort) ref.read(peopleSortProvider.notifier).select(v);
                 },
                 icon: filter == PeopleFilter.all && sort == PeopleSort.newest
-                    ? const Icon(Icons.tune_rounded)
-                    : Icon(Icons.filter_alt_rounded, color: scheme.primary),
+                    ? const AppIcon(Icons.tune_rounded)
+                    : AppIcon(Icons.filter_alt_rounded, color: scheme.primary),
                 itemBuilder: (context) {
                   PopupMenuItem<Object> item(Object value, String label, bool checked) => PopupMenuItem<Object>(
                         key: ValueKey('menu-$value'),
@@ -471,7 +576,7 @@ class _PeopleListPaneState extends ConsumerState<PeopleListPane> {
                         height: 40,
                         child: Row(
                           children: [
-                            SizedBox(width: 24, child: checked ? Icon(Icons.check_rounded, size: 20, color: scheme.primary) : null),
+                            SizedBox(width: 24, child: checked ? AppIcon(Icons.check_rounded, size: 20, color: scheme.primary) : null),
                             const SizedBox(width: 12),
                             Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)),
                           ],
@@ -494,10 +599,10 @@ class _PeopleListPaneState extends ConsumerState<PeopleListPane> {
             ],
           ),
         ),
-        const SizedBox(height: 8),
+        if (!phone) const SizedBox(height: 8),
         if (mode.isFeeds && !ref.watch(searchActiveProvider)) const _FeedsCategoryPills(),
         if (mode == InboxMode.noise && !ref.watch(searchActiveProvider) && picked.isEmpty) _NoiseHeader(onArchiveAll: () => _archiveAllNoise(ref.read(listRowsProvider(InboxTab.noise)).value ?? const [])),
-        if (picked.isNotEmpty) _SelectionBar(count: picked.length, mode: mode, canMerge: (rows.value ?? const <PeopleRow>[]).where((r) => picked.contains(r.rowKey) && !r.isGroup && r.identityKey != 'me').length >= 2, onAction: (a) => _bulk(a, rows.value ?? const []), onClear: () => ref.read(multiSelectProvider.notifier).clear()),
+        if (picked.isNotEmpty && !phone) _SelectionBar(count: picked.length, mode: mode, canMerge: (rows.value ?? const <PeopleRow>[]).where((r) => picked.contains(r.rowKey) && !r.isGroup && r.identityKey != 'me').length >= 2, onAction: (a) => _bulk(a, rows.value ?? const []), onClear: () => ref.read(multiSelectProvider.notifier).clear()),
         Expanded(
           child: rows.when(
             loading: () => const Center(child: CircularProgressIndicator()),
@@ -574,11 +679,29 @@ class _PeopleListPaneState extends ConsumerState<PeopleListPane> {
                 },
                 child: ListView.builder(
                   key: PageStorageKey(mode),
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  padding: phone ? const EdgeInsets.only(bottom: 96) : const EdgeInsets.fromLTRB(16, 0, 16, 16),
                   itemCount: list.length + 1,
                   itemBuilder: (context, i) {
-                    if (i == 0) return mode == InboxMode.people ? const _FeedsBanner() : const SizedBox.shrink();
+                    if (i == 0) return mode == InboxMode.people ? Padding(padding: EdgeInsets.symmetric(horizontal: phone ? 8 : 0), child: const _FeedsBanner()) : const SizedBox.shrink();
                     final row = list[i - 1];
+                    if (phone) {
+                      return PhoneSegItem(
+                        first: i == 1,
+                        last: i == list.length,
+                        read: row.unread == 0,
+                        picked: picked.contains(row.rowKey),
+                        child: PersonRow(
+                          row: row,
+                          liveCode: mode.isFeeds ? liveCodes['c:${row.identityKey}'] : null,
+                          selected: row.rowKey == selected,
+                          onTap: () => _onRowTap(row, list),
+                          onAction: (a) => _act(row, a),
+                          checked: picked.contains(row.rowKey),
+                          selectionMode: picked.isNotEmpty,
+                          onCheck: () => ref.read(multiSelectProvider.notifier).toggle(row.rowKey),
+                        ),
+                      );
+                    }
                     return Padding(
                       padding: EdgeInsets.only(top: i == 1 ? 0 : 2),
                       child: GroupedListItem(
@@ -620,7 +743,7 @@ class _PeopleListPaneState extends ConsumerState<PeopleListPane> {
           ref.read(settingsAddAccountRequestProvider.notifier).set(true);
           ref.read(destinationProvider.notifier).select(Destination.settings);
         },
-        icon: const Icon(Icons.add_rounded),
+        icon: const AppIcon(Icons.add_rounded),
         label: const Text('Add account'),
       ),
     );
@@ -650,18 +773,18 @@ class _SelectionBar extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(4, 4, 8, 4),
           child: Row(
             children: [
-              IconButton(tooltip: 'Clear selection (Esc)', icon: const Icon(Icons.close_rounded, size: 20), onPressed: onClear),
+              IconButton(tooltip: 'Clear selection (Esc)', icon: const AppIcon(Icons.close_rounded, size: 20), onPressed: onClear),
               Expanded(child: Text('$count selected', maxLines: 1, overflow: TextOverflow.ellipsis, style: text.labelLarge!.copyWith(color: scheme.onSecondaryContainer))),
               if (mode != InboxMode.people)
-                IconButton(key: const ValueKey('bulk-move-chats'), tooltip: 'Move to Chats', icon: const Icon(Icons.person_outline_rounded, size: 20), onPressed: () => onAction(BulkAction.moveToChats)),
+                IconButton(key: const ValueKey('bulk-move-chats'), tooltip: 'Move to Chats', icon: const AppIcon(Icons.person_outline_rounded, size: 20), onPressed: () => onAction(BulkAction.moveToChats)),
               if (mode != InboxMode.feed)
-                IconButton(key: const ValueKey('bulk-move-feed'), tooltip: 'Move to Feed', icon: const Icon(Icons.rss_feed_rounded, size: 20), onPressed: () => onAction(BulkAction.moveToFeed)),
+                IconButton(key: const ValueKey('bulk-move-feed'), tooltip: 'Move to Feed', icon: const AppIcon(Icons.rss_feed_rounded, size: 20), onPressed: () => onAction(BulkAction.moveToFeed)),
               if (mode != InboxMode.noise)
-                IconButton(key: const ValueKey('bulk-move-noise'), tooltip: 'Move to Noise', icon: const Icon(Icons.volume_off_outlined, size: 20), onPressed: () => onAction(BulkAction.moveToNoise)),
+                IconButton(key: const ValueKey('bulk-move-noise'), tooltip: 'Move to Noise', icon: const AppIcon(Icons.volume_off_outlined, size: 20), onPressed: () => onAction(BulkAction.moveToNoise)),
               if (canMerge)
-                IconButton(key: const ValueKey('bulk-merge'), tooltip: 'Merge into one person', icon: const Icon(Icons.merge_rounded, size: 20), onPressed: () => onAction(BulkAction.merge)),
-              IconButton(key: const ValueKey('bulk-read'), tooltip: 'Mark as read', icon: const Icon(Icons.mark_email_read_outlined, size: 20), onPressed: () => onAction(BulkAction.markRead)),
-              IconButton(key: const ValueKey('bulk-archive'), tooltip: 'Archive', icon: const Icon(Icons.archive_outlined, size: 20), onPressed: () => onAction(BulkAction.archive)),
+                IconButton(key: const ValueKey('bulk-merge'), tooltip: 'Merge into one person', icon: const AppIcon(Icons.merge_rounded, size: 20), onPressed: () => onAction(BulkAction.merge)),
+              IconButton(key: const ValueKey('bulk-read'), tooltip: 'Mark as read', icon: const AppIcon(Icons.mark_email_read_outlined, size: 20), onPressed: () => onAction(BulkAction.markRead)),
+              IconButton(key: const ValueKey('bulk-archive'), tooltip: 'Archive', icon: const AppIcon(Icons.archive_outlined, size: 20), onPressed: () => onAction(BulkAction.archive)),
             ],
           ),
         ),
@@ -780,7 +903,7 @@ class _NoiseHeader extends ConsumerWidget {
             key: const ValueKey('noise-archive-all'),
             style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
             onPressed: onArchiveAll,
-            icon: const Icon(Icons.archive_outlined, size: 18),
+            icon: const AppIcon(Icons.archive_outlined, size: 18),
             label: const Text('Archive all'),
           ),
         ],
@@ -838,7 +961,7 @@ class _FeedsBanner extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
             child: Row(
               children: [
-                Icon(Icons.rss_feed_rounded, size: 18, color: scheme.onTertiaryContainer),
+                AppIcon(Icons.rss_feed_rounded, size: 18, color: scheme.onTertiaryContainer),
                 const SizedBox(width: 8),
                 Expanded(child: Text('$n message${n == 1 ? '' : 's'} filed to Feed and Noise this week', style: text.labelLarge!.copyWith(color: scheme.onTertiaryContainer))),
                 IconButton(
@@ -847,7 +970,7 @@ class _FeedsBanner extends ConsumerWidget {
                   iconSize: 18,
                   visualDensity: VisualDensity.compact,
                   color: scheme.onTertiaryContainer,
-                  icon: const Icon(Icons.close_rounded),
+                  icon: const AppIcon(Icons.close_rounded),
                   onPressed: () => ref.read(feedsBannerDismissedProvider.notifier).dismiss(DateTime.now()),
                 ),
               ],

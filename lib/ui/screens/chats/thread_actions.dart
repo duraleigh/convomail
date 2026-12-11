@@ -5,6 +5,7 @@ import '../../../store/database.dart';
 import '../../../store/done_queries.dart';
 import '../../../store/planner_queries.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import 'later_dialogs.dart';
 
 /// The "⋯" on a thread card: mark it done, or set a reminder.
@@ -22,7 +23,7 @@ class ThreadMenuButton extends ConsumerWidget {
     final done = incoming.isNotEmpty && incoming.every((m) => m.doneAt != null);
     return PopupMenuButton<String>(
       tooltip: 'Thread actions',
-      icon: Icon(done ? Icons.check_circle_rounded : Icons.more_horiz_rounded, size: 20, color: done ? Theme.of(context).colorScheme.primary : null),
+      icon: AppIcon(done ? Icons.check_circle_rounded : Icons.more_horiz_rounded, size: 20, color: done ? Theme.of(context).colorScheme.primary : null),
       padding: EdgeInsets.zero,
       onSelected: (v) async {
         final db = ref.read(databaseProvider);
@@ -41,9 +42,9 @@ class ThreadMenuButton extends ConsumerWidget {
         PopupMenuItem(
           key: ValueKey('thread-done-$threadKey'),
           value: 'done',
-          child: ListTile(leading: Icon(done ? Icons.undo_rounded : Icons.check_rounded), title: Text(done ? 'Not done' : 'Done'), dense: true),
+          child: ListTile(leading: AppIcon(done ? Icons.undo_rounded : Icons.check_rounded), title: Text(done ? 'Not done' : 'Done'), dense: true),
         ),
-        const PopupMenuItem(value: 'remind', child: ListTile(leading: Icon(Icons.alarm_add_outlined), title: Text('Remind me…'), dense: true)),
+        const PopupMenuItem(value: 'remind', child: ListTile(leading: AppIcon(Icons.alarm_add_outlined), title: Text('Remind me…'), dense: true)),
       ],
     );
   }
@@ -69,7 +70,7 @@ class ReminderChips extends ConsumerWidget {
         children: [
           for (final r in reminders)
             Chip(
-              avatar: Icon(Icons.alarm_outlined, size: 16, color: scheme.tertiary),
+              avatar: AppIcon(Icons.alarm_outlined, size: 16, color: scheme.tertiary),
               label: Text('Reminder · ${describeSnooze(r.dueAt)}'),
               onDeleted: () => ref.read(databaseProvider).deleteReminder(r.id),
               deleteButtonTooltipMessage: 'Remove reminder',

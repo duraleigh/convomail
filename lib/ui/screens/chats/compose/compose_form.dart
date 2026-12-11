@@ -26,7 +26,10 @@ import '../../../../store/database.dart';
 import '../../../../store/sync_queries.dart';
 import '../../../../sync/send_service.dart';
 import '../../../../sync/waiting_sends.dart';
+import '../../../phone/phone_parts.dart';
+import '../../../theme/phone_theme.dart';
 import '../../../theme/tokens.dart';
+import '../../../widgets/app_icon.dart';
 import '../../../widgets/wavy_progress.dart';
 import '../../settings/sending_setup_dialog.dart';
 import 'compose_editor.dart';
@@ -103,7 +106,10 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
   AppDatabase get _db => ref.read(databaseProvider);
 
   /// A resumed draft keeps its own kind (reply vs forward).
-  String get _kind => widget.existingDraft?.kind ?? widget.request.kind;
+  String get _kind => _kindNow ?? widget.existingDraft?.kind ?? widget.request.kind;
+
+  /// Set when a reply is turned into "Reply all" or "Forward" from its title.
+  String? _kindNow;
 
   @override
   void initState() {
@@ -295,6 +301,53 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
     _touched();
   }
 
+  Future<void> _pickFiles() async {
+    final files = await openFiles();
+    if (files.isNotEmpty) _addFiles([for (final f in files) f.path]);
+  }
+
+  Future<void> _pickPictures() async {
+    final files = await openFiles(
+      acceptedTypeGroups: const [
+        XTypeGroup(label: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp']),
+      ],
+    );
+    for (final f in files) {
+      await _editor!.insertImage(f.path);
+    }
+  }
+
+  /// A reply becomes "Reply all" or "Forward" (or back) with what is written
+  /// kept: only who it goes to and its subject change.
+  Future<void> _switchKind(String kind) async {
+    final original = _original;
+    if (original == null || kind == _kind) return;
+    final parts = await _db.participantsOf(original.id);
+    if (!mounted) return;
+    final others = parts.where((p) => !p.isMe);
+    RemoteAddress addr(MessageParticipant p) => RemoteAddress(p.address, p.name);
+    var to = <RemoteAddress>[];
+    var cc = <RemoteAddress>[];
+    if (kind != 'forward') {
+      to = original.isFromMe ? others.where((p) => p.role == 'to').map(addr).toList() : [RemoteAddress(original.fromAddress, original.fromName)];
+      if (kind == 'replyAll') {
+        final seen = {for (final a in to) a.address.toLowerCase()};
+        to = [...to, ...others.where((p) => p.role == 'to' && !seen.contains(p.address.toLowerCase())).map(addr)];
+        seen.addAll(to.map((a) => a.address.toLowerCase()));
+        cc = others.where((p) => p.role == 'cc' && !seen.contains(p.address.toLowerCase())).map(addr).toList();
+      }
+    }
+    setState(() {
+      _kindNow = kind;
+      _to = to;
+      _cc = cc;
+      _showCcBcc = cc.isNotEmpty || _bcc.isNotEmpty;
+      _subject.text = SendService.derivedSubject(original, forward: kind == 'forward');
+    });
+    _touched();
+    if (to.isEmpty) _toFocus.requestFocus();
+  }
+
   // ---- send ------------------------------------------------------------------
 
   Future<void> _send() async {
@@ -375,6 +428,9 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final phone = isCompactLayout(context, ref);
+    // The phone's look: Gmail's compose page.
+    final look = PhoneLook.of(context);
+    final gmail = look != null;
     final touch = ref.watch(isTouchDeviceProvider);
     // On a phone the words in the form are a size larger.
     final theme = Theme.of(context);
@@ -386,7 +442,7 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
     final progress = ref.watch(sendProgressProvider)[_token];
     final inFlight = _sending && (progress?.inFlight ?? true);
     final showQuoteToggle = _original != null && _kind != 'forward';
-    final subjectVisible = !_kind.startsWith('reply') || _showSubject || !widget.compact;
+    final subjectVisible = gmail || !_kind.startsWith('reply') || _showSubject || !widget.compact;
 
     final people = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -409,8 +465,8 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
                       tooltip: 'Cc, Bcc and subject',
                       visualDensity: VisualDensity.compact,
                       padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints.tightFor(width: 36, height: 40),
-                      icon: Icon(Icons.expand_more_rounded, color: scheme.onSurfaceVariant),
+                      constraints: BoxConstraints.tightFor(width: gmail ? 40 : 36, height: 40),
+                      icon: AppIcon(Icons.expand_more_rounded, color: scheme.onSurfaceVariant),
                       onPressed: () => setState(() {
                         _showCcBcc = true;
                         _showSubject = true;
@@ -444,7 +500,36 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
             },
           ),
         ],
-        if (subjectVisible) ...[
+        if (subjectVisible && gmail) ...[
+          _line(scheme),
+          // Gmail's subject line: no label, the word waits in the line itself.
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 56),
+              child: Center(
+                child: TextField(
+                  key: const ValueKey('compose-subject'),
+                  controller: _subject,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    hintText: 'Subject',
+                    hintStyle: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  style: text.bodyMedium,
+                  textCapitalization: TextCapitalization.sentences,
+                  textInputAction: TextInputAction.next,
+                  onSubmitted: (_) => _editorFocus.requestFocus(),
+                ),
+              ),
+            ),
+          ),
+        ] else if (subjectVisible) ...[
           _line(scheme),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -480,7 +565,7 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
       ],
     );
 
-    final editor = ComposeEditor(controller: _editor!, showToolbar: _formatting, focusNode: _editorFocus, onAttachFiles: _addFiles, onSend: _send, onEscape: _close, touch: touch);
+    final editor = ComposeEditor(controller: _editor!, showToolbar: _formatting, focusNode: _editorFocus, onAttachFiles: _addFiles, onSend: _send, onEscape: _close, touch: touch, onCloseToolbar: () => setState(() => _formatting = false));
 
     // Laid out to the room there is: on a phone that is the screen above the keyboard.
     Widget layout(BuildContext context, BoxConstraints? box) {
@@ -490,7 +575,7 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
     Widget fields = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (identities.length > 1 || !widget.compact) _fromRow(identities, scheme, text),
+        if (gmail || identities.length > 1 || !widget.compact) _fromRow(identities, scheme, text),
         if (folded) ...[
           _foldedPeople(scheme, text),
           _line(scheme),
@@ -517,9 +602,90 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (widget.header != null) widget.header!,
+        if (gmail) ...[
+          // Gmail's top bar: back, then attach, send and the three dots.
+          PhoneAppBar(
+            onBack: _close,
+            backKey: phoneBackKey,
+            titleWidget: _original == null
+                ? null
+                : Align(
+                    alignment: Alignment.centerLeft,
+                    child: PopupMenuButton<String>(
+                      key: const ValueKey('compose-kind'),
+                      tooltip: 'Reply, Reply all or Forward',
+                      onSelected: _switchKind,
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'reply', child: MenuLine(Icons.reply_rounded, 'Reply')),
+                        PopupMenuItem(value: 'replyAll', child: MenuLine(Icons.reply_all_rounded, 'Reply all')),
+                        PopupMenuItem(value: 'forward', child: MenuLine(Icons.forward_rounded, 'Forward')),
+                      ],
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 8, 0, 8),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(child: Text(switch (_kind) { 'forward' => 'Forward', 'replyAll' => 'Reply all', _ => 'Reply' }, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 22, color: scheme.onSurface))),
+                            AppIcon(Icons.arrow_drop_down_rounded, color: scheme.onSurfaceVariant),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+            actions: [
+              IconButton(key: const ValueKey('compose-attach'), tooltip: 'Attach files', onPressed: _pickFiles, icon: const AppIcon(Icons.attach_file_rounded)),
+              IconButton(key: const ValueKey('compose-send'), tooltip: 'Send', onPressed: inFlight ? null : _send, icon: const AppIcon(Icons.send_rounded)),
+              PopupMenuButton<String>(
+                key: const ValueKey('compose-more'),
+                tooltip: 'More',
+                icon: const AppIcon(Icons.more_vert_rounded),
+                onSelected: (v) {
+                  switch (v) {
+                    case 'format':
+                      setState(() => _formatting = !_formatting);
+                    case 'picture':
+                      unawaited(_pickPictures());
+                    case 'quote':
+                      setState(() => _includeQuote = !_includeQuote);
+                      _touched();
+                    case 'discard':
+                      unawaited(_discard());
+                  }
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem(key: const ValueKey('compose-formatting'), value: 'format', child: MenuLine(Icons.text_format_rounded, _formatting ? 'Hide format bar' : 'Format')),
+                  const PopupMenuItem(key: ValueKey('compose-image'), value: 'picture', child: MenuLine(Icons.image_outlined, 'Insert picture')),
+                  if (showQuoteToggle)
+                    PopupMenuItem(
+                      key: const ValueKey('compose-quote'),
+                      value: 'quote',
+                      child: Row(
+                        children: [
+                          const Expanded(child: MenuLine(Icons.notes_rounded, 'Include earlier mail')),
+                          if (_includeQuote) AppIcon(Icons.check_rounded, size: 20, color: scheme.primary),
+                        ],
+                      ),
+                    ),
+                  const PopupMenuItem(key: ValueKey('compose-discard'), value: 'discard', child: MenuLine(Icons.delete_outline_rounded, 'Discard draft')),
+                ],
+              ),
+            ],
+          ),
+          if (inFlight)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Row(
+                children: [
+                  Expanded(child: WavyLinearProgress(semanticsLabel: progress?.label ?? 'Sending')),
+                  const SizedBox(width: 12),
+                  Text(progress?.label ?? 'Sending…', style: text.labelLarge!.copyWith(color: scheme.primary)),
+                ],
+              ),
+            ),
+        ] else if (widget.header != null)
+          widget.header!,
         Padding(
-          padding: EdgeInsets.fromLTRB(widget.compact ? 8 : 12, 0, widget.compact ? 8 : 12, 0),
+          padding: gmail ? EdgeInsets.zero : EdgeInsets.fromLTRB(widget.compact ? 8 : 12, 0, widget.compact ? 8 : 12, 0),
           child: fields,
         ),
         if (widget.compact && !widget.fill)
@@ -529,7 +695,50 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
           )
         else
           Expanded(child: editor),
-        if (_attachments.isNotEmpty)
+        if (_attachments.isNotEmpty && gmail)
+          // Gmail's attachment lines, under what is written.
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 132),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final a in _attachments)
+                    Container(
+                      margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                      padding: const EdgeInsets.fromLTRB(10, 6, 0, 6),
+                      decoration: BoxDecoration(border: Border.all(color: scheme.outlineVariant), borderRadius: BorderRadius.circular(12)),
+                      child: Row(
+                        children: [
+                          FileKindBox(a.mimeType, name: a.fileName),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(a.fileName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: scheme.onSurface)),
+                                Text(formatSize(a.sizeHint), style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Remove',
+                            icon: AppIcon(Icons.close_rounded, color: scheme.onSurfaceVariant),
+                            onPressed: inFlight
+                                ? null
+                                : () {
+                                    setState(() => _attachments.remove(a));
+                                    _touched();
+                                  },
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          )
+        else if (_attachments.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
             child: Wrap(
@@ -538,7 +747,7 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
               children: [
                 for (final a in _attachments)
                   InputChip(
-                    avatar: Icon(_iconFor(a.mimeType), size: 18),
+                    avatar: AppIcon(_iconFor(a.mimeType), size: 18),
                     label: Text('${a.fileName} · ${formatSize(a.sizeHint)}'),
                     onDeleted: inFlight
                         ? null
@@ -552,13 +761,13 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
           ),
         if (_error != null)
           Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            padding: gmail ? const EdgeInsets.fromLTRB(16, 8, 16, 8) : const EdgeInsets.fromLTRB(12, 8, 12, 0),
             child: Container(
               padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
-              decoration: BoxDecoration(color: scheme.errorContainer, borderRadius: BorderRadius.circular(AppShapes.md)),
+              decoration: BoxDecoration(color: scheme.errorContainer, borderRadius: BorderRadius.circular(gmail ? 16 : AppShapes.md)),
               child: Row(
                 children: [
-                  Icon(Icons.error_outline_rounded, color: scheme.onErrorContainer, size: 20),
+                  AppIcon(Icons.error_outline_rounded, color: scheme.onErrorContainer, size: 20),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(_error!, style: text.bodyMedium!.copyWith(color: scheme.onErrorContainer)),
@@ -568,6 +777,8 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
               ),
             ),
           ),
+        // On the phone Send and the rest are in the top bar.
+        if (!gmail)
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
           child: inFlight
@@ -582,7 +793,7 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
                   children: [
                     Tooltip(
                       message: 'Send (Ctrl+Enter)',
-                      child: FilledButton.icon(key: const ValueKey('compose-send'), onPressed: _send, icon: const Icon(Icons.send_rounded, size: 18), label: const Text('Send')),
+                      child: FilledButton.icon(key: const ValueKey('compose-send'), onPressed: _send, icon: const AppIcon(Icons.send_rounded, size: 18), label: const Text('Send')),
                     ),
                     const SizedBox(width: 8),
                     // The middle buttons give way first on a narrow screen
@@ -698,10 +909,12 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
           if (mounted) _toFocus.requestFocus();
         });
       },
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(4, 10, 0, 10),
+      child: Container(
+        constraints: BoxConstraints(minHeight: PhoneLook.of(context) != null ? 56 : 0),
+        padding: PhoneLook.of(context) != null ? const EdgeInsets.fromLTRB(16, 10, 4, 10) : const EdgeInsets.fromLTRB(4, 10, 0, 10),
         child: Row(
           children: [
+            if (PhoneLook.of(context) != null) ...[Text('To', style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant)), const SizedBox(width: 12)] else
             SizedBox(width: fieldLabelWidth, child: Text('To', style: fieldLabelStyle(context))),
             Expanded(
               child: Text(
@@ -716,7 +929,7 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
                 padding: const EdgeInsets.only(left: 8),
                 child: Text('${all.length}', key: const ValueKey('compose-people-count'), style: text.labelLarge!.copyWith(color: scheme.onSurfaceVariant)),
               ),
-            SizedBox(width: 36, child: Icon(Icons.expand_more_rounded, color: scheme.onSurfaceVariant)),
+            SizedBox(width: 36, child: AppIcon(Icons.expand_more_rounded, color: scheme.onSurfaceVariant)),
           ],
         ),
       ),
@@ -727,6 +940,80 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
     final current = identities.where((i) => i.id == _identityId).firstOrNull ?? identities.firstOrNull;
     final account = current == null ? null : (ref.watch(accountsProvider).value ?? const <Account>[]).where((a) => a.id == current.accountId).firstOrNull;
     final blocked = current != null && account != null && needsSendingSetup(current, account);
+    void pick(int? id) {
+      final i = identities.where((x) => x.id == id).firstOrNull;
+      if (i == null) return;
+      if (i.id != _identityId) unawaited(_editor?.replaceSignature(signatureNodes(i)));
+      setState(() {
+        _identityId = i.id;
+        _accountId = i.accountId;
+      });
+      _touched();
+    }
+
+    if (PhoneLook.of(context) != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 12, 0),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 56),
+              child: Row(
+                children: [
+                  Text('From', style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: identities.isEmpty
+                        ? Text('No account', style: text.bodyMedium)
+                        : DropdownButtonHideUnderline(
+                            child: DropdownButton<int>(
+                              key: const ValueKey('compose-from'),
+                              isExpanded: true,
+                              icon: AppIcon(Icons.expand_more_rounded, color: scheme.onSurfaceVariant),
+                              value: current?.id ?? identities.first.id,
+                              selectedItemBuilder: (_) => [
+                                for (final i in identities) Align(alignment: Alignment.centerLeft, child: Text(i.email, maxLines: 1, overflow: TextOverflow.ellipsis, style: text.bodyMedium)),
+                              ],
+                              items: [
+                                for (final i in identities) DropdownMenuItem(value: i.id, child: Text(i.name.isEmpty ? i.email : '${i.name} <${i.email}>', overflow: TextOverflow.ellipsis, style: text.bodyMedium)),
+                              ],
+                              onChanged: pick,
+                            ),
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          // Said before writing, not after a bounce.
+          if (blocked)
+            Container(
+              key: const ValueKey('compose-from-blocked'),
+              margin: const EdgeInsets.fromLTRB(16, 2, 16, 10),
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+              decoration: BoxDecoration(color: scheme.surfaceContainerHigh, borderRadius: BorderRadius.circular(16)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(text: "${current.email} can't send yet.", style: TextStyle(color: scheme.error, fontWeight: FontWeight.w500)),
+                        const TextSpan(text: ' Add its password once and it will.'),
+                      ],
+                    ),
+                    style: TextStyle(fontSize: 14, height: 1.4, color: scheme.onSurface),
+                  ),
+                  const SizedBox(height: 8),
+                  FilledButton.tonal(key: const ValueKey('compose-from-setup'), onPressed: () => showSendingSetupDialog(context, current), child: const Text('Set up sending')),
+                ],
+              ),
+            ),
+          _line(scheme),
+        ],
+      );
+    }
     return Column(
       children: [
         Padding(
@@ -779,7 +1066,7 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
             padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
             child: Row(
               children: [
-                Icon(Icons.error_outline_rounded, size: 18, color: scheme.error),
+                AppIcon(Icons.error_outline_rounded, size: 18, color: scheme.error),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text("${current.email} can't send yet. Add its password once and it will.", style: text.bodySmall!.copyWith(color: scheme.error)),
@@ -802,7 +1089,7 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
       onPressed: onPressed,
       iconSize: 20,
       style: IconButton.styleFrom(foregroundColor: selected ? scheme.onSecondaryContainer : scheme.onSurfaceVariant, backgroundColor: selected ? scheme.secondaryContainer : null),
-      icon: Icon(icon),
+      icon: AppIcon(icon),
     );
   }
 

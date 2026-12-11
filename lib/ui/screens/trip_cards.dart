@@ -15,6 +15,9 @@ import '../../app/time_format.dart';
 import '../../domain/trip_cards.dart';
 import '../../store/database.dart';
 import '../../store/helper_queries.dart';
+import '../phone/phone_parts.dart';
+import '../theme/phone_theme.dart';
+import '../widgets/app_icon.dart';
 import '../widgets/item_menu.dart';
 import 'chats/later_dialogs.dart';
 import 'page_type.dart';
@@ -112,20 +115,18 @@ class _TravelLegsState extends ConsumerState<TravelLegs> {
   Widget build(BuildContext context) {
     final legs = widget.legs;
     if (legs.isEmpty) return const SizedBox.shrink();
-    final scheme = Theme.of(context).colorScheme;
+    final phone = PhoneLook.of(context) != null;
     final shown = _all ? legs : legs.take(TravelLegs.shownByDefault).toList();
     final hidden = legs.length - shown.length;
     final now = DateTime.now();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (var i = 0; i < shown.length; i++) ...[
-          if (i > 0) Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.35)),
+    return PageLines(
+      lines: [
+        for (var i = 0; i < shown.length; i++)
           InkWell(
             key: ValueKey('leg-${shown[i].key}'),
             onTap: () => unawaited(openEmailByMessageId(ref, shown[i].messageId)),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(0, 11, 0, 10),
+              padding: phone ? const EdgeInsets.fromLTRB(16, 14, 16, 14) : const EdgeInsets.fromLTRB(0, 11, 0, 10),
               // On a wide page a leg keeps the width of a phone card, so its
               // line stays a line and its arc an arc.
               child: Align(
@@ -137,14 +138,14 @@ class _TravelLegsState extends ConsumerState<TravelLegs> {
               ),
             ),
           ),
-        ],
-        if (hidden > 0 || _all && legs.length > TravelLegs.shownByDefault)
-          TextButton(
-            key: const ValueKey('travel-more'),
-            onPressed: () => setState(() => _all = !_all),
-            child: Text(_all ? 'Show less' : 'Show $hidden more'),
-          ),
       ],
+      footer: hidden > 0 || _all && legs.length > TravelLegs.shownByDefault
+          ? TextButton(
+              key: const ValueKey('travel-more'),
+              onPressed: () => setState(() => _all = !_all),
+              child: Text(_all ? 'Show less' : 'Show $hidden more'),
+            )
+          : null,
     );
   }
 }
@@ -249,7 +250,7 @@ class _CheckIn extends StatelessWidget {
       key: ValueKey('leg-checkin-${leg.key}'),
       style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
       onPressed: () => launchUrl(uri, mode: LaunchMode.externalApplication),
-      icon: const Icon(Icons.how_to_reg_outlined, size: 16),
+      icon: const AppIcon(Icons.how_to_reg_outlined, size: 16),
       label: const Text('Check in'),
     );
   }
@@ -551,23 +552,19 @@ class _BookingLinesState extends ConsumerState<BookingLines> {
   Widget build(BuildContext context) {
     final items = widget.items;
     if (items.isEmpty) return const SizedBox.shrink();
-    final scheme = Theme.of(context).colorScheme;
     final shown = _all ? items : items.take(BookingLines.shownByDefault).toList();
     final hidden = items.length - shown.length;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (var i = 0; i < shown.length; i++) ...[
-          if (i > 0) Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.35)),
-          _BookingLine(key: ValueKey('booking-line-${shown[i].$1.k}'), row: shown[i].$1, booking: shown[i].$2),
-        ],
-        if (hidden > 0 || _all && items.length > BookingLines.shownByDefault)
-          TextButton(
-            key: const ValueKey('bookings-more'),
-            onPressed: () => setState(() => _all = !_all),
-            child: Text(_all ? 'Show less' : 'Show $hidden more'),
-          ),
+    return PageLines(
+      lines: [
+        for (var i = 0; i < shown.length; i++) _BookingLine(key: ValueKey('booking-line-${shown[i].$1.k}'), row: shown[i].$1, booking: shown[i].$2),
       ],
+      footer: hidden > 0 || _all && items.length > BookingLines.shownByDefault
+          ? TextButton(
+              key: const ValueKey('bookings-more'),
+              onPressed: () => setState(() => _all = !_all),
+              child: Text(_all ? 'Show less' : 'Show $hidden more'),
+            )
+          : null,
     );
   }
 }
@@ -667,7 +664,7 @@ class _BookingLineState extends ConsumerState<_BookingLine> {
 
   @override
   Widget build(BuildContext context) {
-    final small = rowSmall(context);
+    final small = lineSmall(context);
     final touch = ref.watch(isTouchDeviceProvider);
     final now = DateTime.now();
     final heading = b.headingAt(now);
@@ -689,11 +686,11 @@ class _BookingLineState extends ConsumerState<_BookingLine> {
         onSecondaryTapUp: (d) => showItemMenu(context, d.globalPosition, _menu(context)),
         onLongPress: () => showItemMenu(context, lastPressAt, _menu(context)),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
+          padding: linePad(context),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Padding(padding: const EdgeInsets.only(top: 1), child: RowIcon(_icon(b.type), color: b.cancelled ? badColor : null)),
+              Padding(padding: const EdgeInsets.only(top: 1), child: RowIcon(_icon(b.type), color: b.cancelled ? badColor : null, tone: PhoneTone.teal)),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -705,7 +702,7 @@ class _BookingLineState extends ConsumerState<_BookingLine> {
                         padding: const EdgeInsets.only(bottom: 2),
                         child: Text(heading.toUpperCase(), key: ValueKey('booking-heading-$k'), style: sectionLabel(context, color: b.cancelled ? badColor : null)),
                       ),
-                    Text(_title, key: ValueKey('booking-title-$k'), maxLines: 2, overflow: TextOverflow.ellipsis, style: rowTitle(context).copyWith(decoration: b.cancelled ? TextDecoration.lineThrough : null)),
+                    Text(_title, key: ValueKey('booking-title-$k'), maxLines: 2, overflow: TextOverflow.ellipsis, style: lineTitle(context).copyWith(decoration: b.cancelled ? TextDecoration.lineThrough : null)),
                     if (times.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(times, key: ValueKey('booking-when-$k'), maxLines: 3, overflow: TextOverflow.ellipsis, style: small)),
                     if (rest.isNotEmpty) Text(rest, key: ValueKey('booking-rest-$k'), maxLines: 4, overflow: TextOverflow.ellipsis, style: small),
                   ],
@@ -716,7 +713,7 @@ class _BookingLineState extends ConsumerState<_BookingLine> {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Text(top, key: ValueKey('booking-at-$k'), style: rowTitle(context).copyWith(fontFeatures: tabularFigures, decoration: b.cancelled ? TextDecoration.lineThrough : null)),
+                    Text(top, key: ValueKey('booking-at-$k'), style: lineBig(context).copyWith(fontFeatures: tabularFigures, decoration: b.cancelled ? TextDecoration.lineThrough : null)),
                     if (bottom.isNotEmpty) Text(bottom, key: ValueKey('booking-day-$k'), style: small),
                   ],
                 ),
@@ -729,7 +726,7 @@ class _BookingLineState extends ConsumerState<_BookingLine> {
                     tooltip: 'Dismiss',
                     iconSize: 16,
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.close_rounded),
+                    icon: const AppIcon(Icons.close_rounded),
                     onPressed: () => _dismiss(context),
                   ),
                 ),

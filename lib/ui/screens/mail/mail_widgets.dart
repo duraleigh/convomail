@@ -13,8 +13,11 @@ import '../../../store/done_queries.dart';
 import '../../../store/mail_queries.dart';
 import '../../../sync/classification_service.dart';
 import '../../../sync/row_actions.dart';
+import '../../phone/phone_parts.dart';
 import '../../shell/split_pane.dart';
+import '../../theme/phone_theme.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/category_color.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/reading_line.dart';
@@ -57,7 +60,8 @@ List<MailGroup> groupByDay(List<MailItem> items, {DateTime? now}) {
 /// The frame every one of the three lists shares: the list in the middle
 /// pane (at the width the user dragged to) and the open email on the right.
 class MailSplit extends ConsumerWidget {
-  const MailSplit({super.key, required this.left, required this.right, this.detailOpen = false, this.onCloseDetail});
+  const MailSplit({super.key, required this.left, required this.right, this.detailOpen = false, this.onCloseDetail, this.detailOwnsBar = false});
+  final bool detailOwnsBar;
   final Widget left;
   final Widget right;
 
@@ -70,6 +74,7 @@ class MailSplit extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => SplitPane(
         compact: isCompactLayout(context, ref),
         detailOpen: detailOpen,
+        detailOwnsBar: detailOwnsBar || PhoneLook.of(context) != null,
         // Back closes an open reply first, then the email.
         onCloseDetail: () {
           if (ref.read(replyRequestProvider) != null) {
@@ -98,6 +103,8 @@ class MailListHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
+    // The phone names the page on one grey line under the search bar.
+    if (PhoneLook.of(context) != null) return PhoneBand(subtitle.isEmpty ? title : '$title · $subtitle', textKey: const ValueKey('mail-list-subtitle'));
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 14, 12, 6),
       child: Column(
@@ -122,6 +129,7 @@ class MailGroupLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
+    if (PhoneLook.of(context) != null) return PhoneLabel(label, count: '$count');
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 14, 16, 6),
       child: Row(
@@ -146,11 +154,12 @@ class TagPills extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (tags.length < 2) return const SizedBox.shrink();
+    final phone = PhoneLook.of(context) != null;
     return SizedBox(
-      height: 44,
+      height: phone ? 46 : 44,
       child: ListView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.fromLTRB(20, 4, 12, 4),
+        padding: phone ? const EdgeInsets.fromLTRB(16, 6, 10, 8) : const EdgeInsets.fromLTRB(20, 4, 12, 4),
         children: [
           Padding(
             padding: const EdgeInsets.only(right: 6),
@@ -184,7 +193,12 @@ String pluralTag(String tag) => switch (tag) {
 /// One email as a row: who on top, what underneath, when on the right.
 /// Nothing else, so a list reads at a glance.
 class MailRowTile extends StatelessWidget {
-  const MailRowTile({super.key, required this.item, required this.selected, required this.onTap, this.focus = false, this.onMenu, this.faded = false, this.code, this.note});
+  const MailRowTile({super.key, required this.item, required this.selected, required this.onTap, this.focus = false, this.onMenu, this.faded = false, this.code, this.note, this.first = true, this.last = true});
+
+  /// On a phone: whether this is the first, and the last, row of its group
+  /// (a group's two ends have the large corners).
+  final bool first;
+  final bool last;
 
   /// A few words under the time, in place of the "by" time ("back tomorrow 8:00 AM").
   final String? note;
@@ -207,6 +221,53 @@ class MailRowTile extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final due = focus && note == null ? item.reading?.due : null;
     final late = due != null && due.isBefore(DateTime.now());
+    if (PhoneLook.of(context) != null) {
+      final hasAsk = focus && (item.reading?.ask.isNotEmpty ?? false);
+      final subject = item.subject.isEmpty ? '(no subject)' : item.subject;
+      final said = item.line != subject ? item.line : null;
+      return PhoneSegItem(
+        first: first,
+        last: last,
+        read: !item.unread || faded,
+        child: PhoneMailRow(
+          tapKey: ValueKey('mail-row-${item.id}'),
+          onTap: onTap,
+          // A long press is the phone's right click.
+          onLongPress: onMenu == null
+              ? null
+              : () {
+                  final box = context.findRenderObject() as RenderBox?;
+                  onMenu!(box == null ? Offset.zero : box.localToGlobal(box.size.center(Offset.zero)));
+                },
+          leading: TonalAvatar(identityKey: item.senderKey, name: item.senderName, size: 40),
+          name: item.senderName,
+          unread: item.unread && !faded,
+          faded: faded,
+          date: relativeTime(item.at),
+          afterName: [
+            if (item.countsTowardUnread) Tooltip(message: 'Counts toward unread', child: AppIcon(Icons.notifications_active_outlined, size: 14, color: scheme.onSurfaceVariant)),
+          ],
+          // Focus: what is asked, then the email it is asked in. Elsewhere:
+          // the subject, then the assistant's sentence about it.
+          subject: focus ? item.ask : subject,
+          snippet: note == null ? (focus ? (hasAsk || said != null ? subject : null) : said) : null,
+          snippetSpan: note == null ? null : WidgetSpan(alignment: PlaceholderAlignment.baseline, baseline: TextBaseline.alphabetic, child: Text(note!, key: ValueKey('mail-note-${item.id}'), textScaler: TextScaler.noScaling, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant))),
+          tags: [
+            if (due != null) PhoneTag(late ? 'Late' : 'By ${dueShort(due)}', key: ValueKey('mail-due-${item.id}'), kind: late ? PhoneTagKind.late : PhoneTagKind.due),
+            if (!focus && item.tag != null) PhoneTag(pluralTag(item.tag!), key: ValueKey('category-pill-${item.id}')),
+          ],
+          end: [
+            if (note != null) AppIcon(Icons.snooze_rounded, size: 20, color: scheme.onSurfaceVariant) else if (faded) AppIcon(Icons.check_rounded, size: 20, color: scheme.primary),
+          ],
+          below: code == null
+              ? null
+              : Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: TimelyCodePill(key: ValueKey('row-code-${item.rowKey}'), code: code!)),
+                ),
+        ),
+      );
+    }
     return Opacity(
       opacity: faded ? 0.55 : 1,
       child: Padding(
@@ -248,7 +309,7 @@ class MailRowTile extends StatelessWidget {
                             ),
                             // The tag is a colored dot, named on hover.
                             if (item.tag != null) ...[const SizedBox(width: 6), Tooltip(message: item.tag!, child: CategoryDot(key: ValueKey('category-pill-${item.id}'), category: item.tag!, size: 8))],
-                            if (item.countsTowardUnread) ...[const SizedBox(width: 6), Tooltip(message: 'Counts toward unread', child: Icon(Icons.notifications_active_outlined, size: 13, color: scheme.onSurfaceVariant))],
+                            if (item.countsTowardUnread) ...[const SizedBox(width: 6), Tooltip(message: 'Counts toward unread', child: AppIcon(Icons.notifications_active_outlined, size: 13, color: scheme.onSurfaceVariant))],
                           ],
                         ),
                         const SizedBox(height: 2),
@@ -293,10 +354,10 @@ class MailRowTile extends StatelessWidget {
                       ],
                       if (note != null) ...[
                         const SizedBox(height: 3),
-                        const Icon(Icons.snooze_rounded, size: 16, color: Color(0xFFCE93D8)),
+                        const AppIcon(Icons.snooze_rounded, size: 16, color: Color(0xFFCE93D8)),
                       ] else if (faded) ...[
                         const SizedBox(height: 3),
-                        Icon(Icons.check_rounded, size: 16, color: scheme.primary),
+                        AppIcon(Icons.check_rounded, size: 16, color: scheme.primary),
                       ],
                     ],
                   ),
@@ -340,7 +401,22 @@ class _QuickActionsState extends State<QuickActions> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    Widget behind(Alignment side, IconData icon, String label, Color color, Color on) => Padding(
+    final phone = PhoneLook.of(context) != null;
+    // On the phone a pill grows behind the row, as in Gmail.
+    Widget behind(Alignment side, IconData icon, String label, Color color, Color on) => phone
+        ? Padding(
+            padding: const EdgeInsets.fromLTRB(8, 3, 8, 5),
+            child: Container(
+              alignment: side,
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              decoration: BoxDecoration(color: label == 'Done' ? const Color(0xFF186A38) : label == 'Later' ? const Color(0xFF8A5300) : color, borderRadius: BorderRadius.circular(44)),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [AppIcon(icon, size: 24, color: label == 'Not Focus' ? on : Colors.white), const SizedBox(width: 10), Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: label == 'Not Focus' ? on : Colors.white))],
+              ),
+            ),
+          )
+        : Padding(
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
           child: Container(
             alignment: side,
@@ -348,7 +424,7 @@ class _QuickActionsState extends State<QuickActions> {
             decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(AppShapes.lg)),
             child: Row(
               mainAxisSize: MainAxisSize.min,
-              children: [Icon(icon, size: 20, color: on), const SizedBox(width: 8), Text(label, style: text.labelLarge!.copyWith(color: on))],
+              children: [AppIcon(icon, size: 20, color: on), const SizedBox(width: 8), Text(label, style: text.labelLarge!.copyWith(color: on))],
             ),
           ),
         );
@@ -389,14 +465,14 @@ class _QuickActionsState extends State<QuickActions> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          IconButton(key: ValueKey('quick-done-${widget.id}'), tooltip: 'Done', visualDensity: VisualDensity.compact, icon: const Icon(Icons.check_rounded, size: 20), onPressed: widget.onDone),
+                          IconButton(key: ValueKey('quick-done-${widget.id}'), tooltip: 'Done', visualDensity: VisualDensity.compact, icon: const AppIcon(Icons.check_rounded, size: 20), onPressed: widget.onDone),
                           if (widget.onLater != null)
-                            IconButton(key: ValueKey('quick-later-${widget.id}'), tooltip: 'Later: bring it back at a time I pick', visualDensity: VisualDensity.compact, icon: const Icon(Icons.snooze_rounded, size: 20), onPressed: widget.onLater),
+                            IconButton(key: ValueKey('quick-later-${widget.id}'), tooltip: 'Later: bring it back at a time I pick', visualDensity: VisualDensity.compact, icon: const AppIcon(Icons.snooze_rounded, size: 20), onPressed: widget.onLater),
                           IconButton(
                             key: ValueKey('quick-ignore-${widget.id}'),
                             tooltip: 'Not Focus: this did not need me',
                             visualDensity: VisualDensity.compact,
-                            icon: const Icon(Icons.do_not_disturb_on_outlined, size: 20),
+                            icon: const AppIcon(Icons.do_not_disturb_on_outlined, size: 20),
                             onPressed: widget.onIgnore,
                           ),
                         ],
@@ -495,6 +571,47 @@ class MailEmailPane extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
     final db = ref.read(databaseProvider);
+    if (PhoneLook.of(context) != null) {
+      // Gmail's top bar: Done, Later and "mark unread" as pictures.
+      final back = onClose ?? PhoneBack.of(context);
+      return ThreadView(
+        key: ValueKey('mail-pane-${item.id}'),
+        threadKey: item.threadKey,
+        messageId: item.id,
+        focusId: item.id,
+        onClose: back,
+        actions: [
+          // An email written for the user to look over and send.
+          if ((item.reading?.draft ?? '').isNotEmpty)
+            IconButton(
+              key: const ValueKey('mail-draft'),
+              tooltip: 'Review draft',
+              icon: const AppIcon(Icons.edit_note_rounded),
+              onPressed: () => ref.read(replyRequestProvider.notifier).open(ComposeRequest.reply(item.id, rowKey: item.rowKey, body: item.reading!.draft)),
+            ),
+          if (item.doneAt == null)
+            IconButton(key: const ValueKey('mail-done'), tooltip: 'Done', icon: const AppIcon(Icons.check_rounded), onPressed: () => db.setMessagesDone([item.id], true))
+          else
+            IconButton(key: const ValueKey('mail-undone'), tooltip: 'Not done', icon: const AppIcon(Icons.undo_rounded), onPressed: () => db.setMessagesDone([item.id], false)),
+          if (item.needsYou)
+            IconButton(
+              key: const ValueKey('mail-later'),
+              tooltip: item.putOffAt(DateTime.now()) ? 'Back ${describeSnooze(item.laterUntil!)}' : 'Later',
+              icon: const AppIcon(Icons.schedule_rounded),
+              onPressed: () => putOffFocusMail(context, ref, item),
+            ),
+          IconButton(
+            key: const ValueKey('mail-unread'),
+            tooltip: 'Mark as unread',
+            icon: const AppIcon(Icons.mark_email_unread_outlined),
+            onPressed: () {
+              ref.read(rowActionsProvider).markMessageRead(item.id, seen: false);
+              back?.call();
+            },
+          ),
+        ],
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(0, 8, 12, 12),
       child: Material(
@@ -512,7 +629,7 @@ class MailEmailPane extends ConsumerWidget {
               FilledButton.tonalIcon(
                 key: const ValueKey('mail-done'),
                 onPressed: () => db.setMessagesDone([item.id], true),
-                icon: const Icon(Icons.check_rounded, size: 18),
+                icon: const AppIcon(Icons.check_rounded, size: 18),
                 label: const Text('Done'),
               )
             else
@@ -523,7 +640,7 @@ class MailEmailPane extends ConsumerWidget {
               FilledButton.tonalIcon(
                 key: const ValueKey('mail-later'),
                 onPressed: () => putOffFocusMail(context, ref, item),
-                icon: const Icon(Icons.snooze_rounded, size: 18),
+                icon: const AppIcon(Icons.snooze_rounded, size: 18),
                 label: Text(item.putOffAt(DateTime.now()) ? 'Back ${describeSnooze(item.laterUntil!)}' : 'Later'),
               ),
             ],
@@ -533,7 +650,7 @@ class MailEmailPane extends ConsumerWidget {
               FilledButton.tonalIcon(
                 key: const ValueKey('mail-draft'),
                 onPressed: () => ref.read(replyRequestProvider.notifier).open(ComposeRequest.reply(item.id, rowKey: item.rowKey, body: item.reading!.draft)),
-                icon: const Icon(Icons.edit_note_rounded, size: 18),
+                icon: const AppIcon(Icons.edit_note_rounded, size: 18),
                 label: const Text('Review draft'),
               ),
               const SizedBox(width: 4),
@@ -543,13 +660,13 @@ class MailEmailPane extends ConsumerWidget {
               IconButton(
                 key: const ValueKey('mail-reply'),
                 tooltip: 'Reply',
-                icon: const Icon(Icons.reply_rounded),
+                icon: const AppIcon(Icons.reply_rounded),
                 onPressed: () => ref.read(replyRequestProvider.notifier).open(ComposeRequest.reply(item.id, rowKey: item.rowKey)),
               ),
               IconButton(
                 key: const ValueKey('mail-reply-all'),
                 tooltip: 'Reply all',
-                icon: const Icon(Icons.reply_all_rounded),
+                icon: const AppIcon(Icons.reply_all_rounded),
                 onPressed: () => ref.read(replyRequestProvider.notifier).open(ComposeRequest.reply(item.id, rowKey: item.rowKey, all: true)),
               ),
             ],

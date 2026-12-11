@@ -7,6 +7,7 @@ import '../../../store/compose_queries.dart';
 import '../../../store/database.dart';
 import '../../../store/group_queries.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/grouped_list.dart';
 import '../../widgets/tonal_avatar.dart';
@@ -93,10 +94,10 @@ class _PeopleGroupsDetailState extends ConsumerState<PeopleGroupsDetail> {
                                       ref.read(selectedRowProvider.notifier).select(g.rowKey);
                                       ref.read(destinationProvider.notifier).select(Destination.chats);
                                     },
-                              icon: const Icon(Icons.forum_outlined),
+                              icon: const AppIcon(Icons.forum_outlined),
                             ),
-                            IconButton(tooltip: 'Edit', onPressed: () => setState(() => _editing = g.id), icon: const Icon(Icons.edit_outlined)),
-                            IconButton(tooltip: 'Delete', onPressed: () => _confirmDelete(g), icon: const Icon(Icons.delete_outline_rounded)),
+                            IconButton(tooltip: 'Edit', onPressed: () => setState(() => _editing = g.id), icon: const AppIcon(Icons.edit_outlined)),
+                            IconButton(tooltip: 'Delete', onPressed: () => _confirmDelete(g), icon: const AppIcon(Icons.delete_outline_rounded)),
                           ],
                         ),
                         onTap: () => setState(() => _editing = g.id),
@@ -110,7 +111,7 @@ class _PeopleGroupsDetailState extends ConsumerState<PeopleGroupsDetail> {
           child: FilledButton.tonalIcon(
             key: const ValueKey('new-group'),
             onPressed: () => setState(() => _editing = -1),
-            icon: const Icon(Icons.group_add_outlined),
+            icon: const AppIcon(Icons.group_add_outlined),
             label: const Text('New group'),
           ),
         ),
@@ -245,7 +246,7 @@ class _GroupEditorState extends ConsumerState<_GroupEditor> {
             key: const ValueKey('group-member-picker'),
             controller: controller,
             focusNode: focusNode,
-            decoration: const InputDecoration(prefixIcon: Icon(Icons.person_add_alt_outlined), hintText: 'Add a person by name or address', border: OutlineInputBorder(), isDense: true),
+            decoration: const InputDecoration(prefixIcon: AppIcon(Icons.person_add_alt_outlined), hintText: 'Add a person by name or address', border: OutlineInputBorder(), isDense: true),
           ),
           optionsViewBuilder: (context, onSelected, options) => Align(
             alignment: Alignment.topLeft,

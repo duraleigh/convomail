@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../helper/helper_client.dart';
 import '../../../helper/helper_sync.dart';
+import '../../theme/phone_theme.dart';
 import '../../widgets/grouped_list.dart';
+import 'set_parts.dart';
 
 /// Millionths of a dollar as "$1.23" (or "$0.004" when under a cent).
 String dollars(int micro) {
@@ -73,7 +75,7 @@ class _AssistantDetailState extends ConsumerState<AssistantDetail> {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final link = ref.watch(helperProvider);
-    Widget heading(String s) => Padding(padding: const EdgeInsets.fromLTRB(4, 20, 4, 8), child: Text(s, style: text.labelMedium!.copyWith(color: scheme.onSurfaceVariant, letterSpacing: 0.8)));
+    Widget heading(String s) => SetLabel(s, pcPadding: const EdgeInsets.fromLTRB(4, 20, 4, 8), pcStyle: text.labelMedium!.copyWith(color: scheme.onSurfaceVariant, letterSpacing: 0.8));
     final intro = Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Text(
@@ -86,12 +88,12 @@ class _AssistantDetailState extends ConsumerState<AssistantDetail> {
       return ListView(
         children: [
           intro,
-          const GroupedList(children: [
+          GroupedList(children: [
             ListTile(
-              key: ValueKey('assistant-no-helper'),
-              leading: Icon(Icons.link_off_rounded),
-              title: Text('This PC does not follow a helper'),
-              subtitle: Text('The assistant lives on the helper. Join it under Your devices first.'),
+              key: const ValueKey('assistant-no-helper'),
+              leading: const SetIcon(Icons.link_off_rounded),
+              title: Text('This ${deviceWord()} does not follow a helper'),
+              subtitle: const Text('The assistant lives on the helper. Join it under Your devices first.'),
             ),
           ]),
         ],
@@ -100,7 +102,7 @@ class _AssistantDetailState extends ConsumerState<AssistantDetail> {
 
     final a = ((link.status?['assistant']) as Map?)?.cast<String, Object?>();
     if (a == null) {
-      return ListView(children: [intro, const GroupedList(children: [ListTile(leading: Icon(Icons.hourglass_empty_rounded), title: Text('Asking the helper how the assistant is doing…'))])]);
+      return ListView(children: [intro, const GroupedList(children: [ListTile(leading: SetIcon(Icons.hourglass_empty_rounded), title: Text('Asking the helper how the assistant is doing…'))])]);
     }
     final hasKey = a['hasKey'] == true;
     final on = a['on'] == true;
@@ -119,14 +121,27 @@ class _AssistantDetailState extends ConsumerState<AssistantDetail> {
             if (!hasKey)
               ListTile(
                 key: const ValueKey('assistant-no-key'),
-                leading: const Icon(Icons.key_off_outlined),
+                leading: const SetIcon(Icons.key_off_outlined),
                 title: const Text('No key yet'),
                 subtitle: Text('Open $host in your browser and paste your Anthropic key into the card named “The assistant”. It is never typed into this app.'),
+              )
+            else if (PhoneLook.of(context) != null)
+              SetHero(
+                trouble: problem.isNotEmpty,
+                title: problem.isNotEmpty ? 'Paused' : (on ? 'On' : 'Off'),
+                subtitle: problem.isNotEmpty
+                    ? problem
+                    : on
+                        ? 'Reading with $reader. Turn this off and nothing more is sent to it, on any device.'
+                        : reader.isEmpty
+                            ? 'A reader has not been chosen yet.'
+                            : 'Nothing is sent to it. Focus and the sentences go quiet, and mail is sorted by the fixed rules.',
+                trailing: Switch(key: const ValueKey('assistant-switch'), value: on, onChanged: _busy || reader.isEmpty ? null : (v) => _run(() => ref.read(helperProvider.notifier).setAssistant(on: v))),
               )
             else
               SwitchListTile(
                 key: const ValueKey('assistant-switch'),
-                secondary: Icon(problem.isNotEmpty ? Icons.pause_circle_outline_rounded : Icons.auto_awesome_rounded, color: problem.isNotEmpty ? scheme.error : null),
+                secondary: SetIcon(problem.isNotEmpty ? Icons.pause_circle_outline_rounded : Icons.auto_awesome_rounded, color: problem.isNotEmpty ? scheme.error : null),
                 title: Text(problem.isNotEmpty ? 'Paused' : (on ? 'On' : 'Off')),
                 subtitle: Text(problem.isNotEmpty
                     ? problem
@@ -147,13 +162,13 @@ class _AssistantDetailState extends ConsumerState<AssistantDetail> {
             children: [
               ListTile(
                 key: const ValueKey('assistant-month'),
-                leading: const Icon(Icons.speed_rounded),
+                leading: const SetIcon(Icons.speed_rounded),
                 title: Text('${dollars(month)} this month'),
                 subtitle: Text('Today ${dollars(today)}. Counted from what Anthropic reports each reading used.'),
               ),
               ListTile(
                 key: const ValueKey('assistant-ceiling'),
-                leading: const Icon(Icons.vertical_align_top_rounded),
+                leading: const SetIcon(Icons.vertical_align_top_rounded),
                 title: Text('Ceiling: ${dollars(ceiling)} a month'),
                 subtitle: const Text('When a month reaches it, the assistant pauses and says so. Mail keeps flowing.'),
                 trailing: SizedBox(
@@ -197,18 +212,18 @@ class _AssistantDetailState extends ConsumerState<AssistantDetail> {
             children: [
               ListTile(
                 key: const ValueKey('assistant-read'),
-                leading: const Icon(Icons.mark_email_read_outlined),
+                leading: const SetIcon(Icons.mark_email_read_outlined),
                 title: Text('${(a['read'] as num?)?.toInt() ?? 0} emails read'),
                 subtitle: Text('${(a['waiting'] as num?)?.toInt() ?? 0} waiting to be read · ${(a['focus'] as num?)?.toInt() ?? 0} need you now'),
               ),
               ListTile(
                 key: const ValueKey('assistant-corrected'),
-                leading: const Icon(Icons.rule_rounded),
+                leading: const SetIcon(Icons.rule_rounded),
                 title: Text('This past week you corrected ${(a['fixed7'] as num?)?.toInt() ?? 0} of the ${(a['made7'] as num?)?.toInt() ?? 0} lines it made'),
                 subtitle: const Text('A correction is Not Focus, This needs me, or moving an email between Feed and Noise. If this number is not small, the assistant is not doing its job.'),
               ),
               ListTile(
-                leading: const Icon(Icons.key_outlined),
+                leading: const SetIcon(Icons.key_outlined),
                 title: const Text('The key'),
                 subtitle: Text('Kept locked on $host. To replace or remove it, open that page in your browser.'),
               ),

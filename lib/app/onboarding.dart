@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../ui/screens/join_screen.dart';
+import '../ui/theme/phone_theme.dart';
 import '../ui/theme/tokens.dart';
+import '../ui/widgets/app_icon.dart';
 import 'destinations.dart';
 import 'layout.dart';
 import 'settings.dart';
@@ -33,14 +35,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final phone = ref.watch(isTouchDeviceProvider);
     if (phone || _joining) {
       return Scaffold(
-        backgroundColor: scheme.surface,
+        backgroundColor: PhoneLook.of(context)?.page ?? scheme.surface,
         body: SafeArea(
-          child: Center(
+          child: Align(
+            alignment: PhoneLook.of(context) != null ? Alignment.topCenter : Alignment.center,
             child: SingleChildScrollView(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 560),
                 child: Padding(
-                  padding: const EdgeInsets.all(AppSpace.xl),
+                  padding: PhoneLook.of(context) != null ? const EdgeInsets.fromLTRB(24, 40, 24, 24) : const EdgeInsets.all(AppSpace.xl),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -48,7 +51,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       Image.asset('assets/logo.png', key: const ValueKey('app-logo'), width: 56, height: 56, filterQuality: FilterQuality.medium),
                       const SizedBox(height: AppSpace.lg),
                       if (phone) ...[
-                        Text('Welcome to Précis', style: text.displaySmall),
+                        Text('Welcome to Précis', style: PhoneLook.of(context) != null ? TextStyle(fontSize: 30, color: scheme.onSurface) : text.displaySmall),
                         const SizedBox(height: AppSpace.lg),
                       ],
                       JoinDeviceForm(onCancel: phone ? null : () => setState(() => _joining = false)),
@@ -79,7 +82,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       Image.asset('assets/logo.png', key: const ValueKey('app-logo'), width: 64, height: 64, filterQuality: FilterQuality.medium),
                       const Spacer(),
                       // A second PC: no Gmail sign-in here, the helper hands it everything.
-                      OutlinedButton.icon(key: const ValueKey('onboarding-join'), onPressed: () => setState(() => _joining = true), icon: const Icon(Icons.link_rounded), label: const Text('Join with a code')),
+                      OutlinedButton.icon(key: const ValueKey('onboarding-join'), onPressed: () => setState(() => _joining = true), icon: const AppIcon(Icons.link_rounded), label: const Text('Join with a code')),
                     ],
                   ),
                   const SizedBox(height: AppSpace.xl),
@@ -106,7 +109,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           ref.read(destinationProvider.notifier).select(Destination.settings);
                           ref.read(settingsProvider.notifier).setOnboardingDone(true);
                         },
-                        icon: const Icon(Icons.add_rounded),
+                        icon: const AppIcon(Icons.add_rounded),
                         label: const Text('Add your account'),
                       ),
                       const SizedBox(width: AppSpace.md),
@@ -138,7 +141,7 @@ class _Point extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: scheme.primary),
+          AppIcon(icon, color: scheme.primary),
           const SizedBox(width: AppSpace.md),
           Expanded(
             child: Column(

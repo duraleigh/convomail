@@ -5,7 +5,9 @@ import '../../../app/calendar_state.dart';
 import '../../../app/settings_navigation.dart';
 import '../../../sync/calendar_sync.dart';
 import '../../../sync/contacts_sync.dart';
+import '../../theme/phone_theme.dart';
 import '../../widgets/grouped_list.dart';
+import 'set_parts.dart';
 
 /// Settings → Google Calendar: Today shows the day's events from the
 /// calendars the user shows in Google. Read only.
@@ -92,7 +94,7 @@ class _GoogleCalendarDetailState extends ConsumerState<GoogleCalendarDetail> {
             if (!_connected)
               ListTile(
                 key: const ValueKey('calendar-needs-google'),
-                leading: const Icon(Icons.link_rounded),
+                leading: const SetIcon(Icons.link_rounded),
                 title: const Text('Connect Google first'),
                 subtitle: const Text('Calendar uses the same Google connection as Contacts: your OAuth client file, then Connect.'),
                 trailing: TextButton(onPressed: () => ref.read(settingsSectionProvider.notifier).select(SettingsSection.contacts), child: const Text('Open Google Contacts')),
@@ -100,15 +102,23 @@ class _GoogleCalendarDetailState extends ConsumerState<GoogleCalendarDetail> {
             else if (!_hasCalendar)
               ListTile(
                 key: const ValueKey('calendar-allow'),
-                leading: const Icon(Icons.lock_open_rounded),
+                leading: const SetIcon(Icons.lock_open_rounded),
                 title: const Text('Allow calendar access'),
                 subtitle: const Text('Opens your browser to sign in to Google again, this time also letting Précis read your calendar. Turn on the Google Calendar API first (steps below).'),
                 trailing: FilledButton(onPressed: _busy ? null : _allow, child: const Text('Allow')),
               )
+            else if (PhoneLook.of(context) != null)
+              SetHero(
+                key: const ValueKey('calendar-status'),
+                icon: Icons.check_circle_outline_rounded,
+                title: 'Connected',
+                subtitle: lastSync == null ? 'Not synced yet' : 'Last synced ${lastSync.toLocal()}'.split('.').first,
+                trailing: FilledButton.tonal(key: const ValueKey('calendar-sync-now'), onPressed: _busy ? null : _syncNow, child: const Text('Sync now')),
+              )
             else
               ListTile(
                 key: const ValueKey('calendar-status'),
-                leading: const Icon(Icons.check_circle_outline_rounded),
+                leading: const SetIcon(Icons.check_circle_outline_rounded),
                 title: const Text('Connected'),
                 subtitle: Text(lastSync == null ? 'Not synced yet' : 'Last synced ${lastSync.toLocal()}'.split('.').first),
                 trailing: TextButton(key: const ValueKey('calendar-sync-now'), onPressed: _busy ? null : _syncNow, child: const Text('Sync now')),
@@ -122,7 +132,7 @@ class _GoogleCalendarDetailState extends ConsumerState<GoogleCalendarDetail> {
             child: Text(error, key: const ValueKey('calendar-error'), style: text.bodyMedium!.copyWith(color: scheme.error)),
           ),
         if (_hasCalendar && calendars.isNotEmpty) ...[
-          Padding(padding: const EdgeInsets.fromLTRB(0, 24, 0, 8), child: Text('CALENDARS · ${calendars.length}', style: text.labelSmall!.copyWith(letterSpacing: 1))),
+          SetLabel('CALENDARS · ${calendars.length}', pcPadding: const EdgeInsets.fromLTRB(0, 24, 0, 8)),
           GroupedList(
             children: [
               for (final c in calendars)
@@ -137,7 +147,7 @@ class _GoogleCalendarDetailState extends ConsumerState<GoogleCalendarDetail> {
             ],
           ),
         ],
-        Padding(padding: const EdgeInsets.fromLTRB(0, 24, 0, 8), child: Text('TURNING ON THE GOOGLE CALENDAR API', style: text.labelSmall!.copyWith(letterSpacing: 1))),
+        const SetLabel('TURNING ON THE GOOGLE CALENDAR API', pcPadding: EdgeInsets.fromLTRB(0, 24, 0, 8)),
         Text(
           '1. Go to console.cloud.google.com and pick the project you made for Précis.\n'
           '2. Open APIs & Services → Library, search for "Google Calendar API", and press Enable.\n'

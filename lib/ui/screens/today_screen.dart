@@ -23,7 +23,10 @@ import '../../store/planner_queries.dart';
 import '../../sync/calendar_sync.dart';
 import '../../sync/sync_controller.dart';
 import '../../sync/waiting_sends.dart';
+import '../phone/phone_parts.dart';
+import '../theme/phone_theme.dart';
 import '../theme/tokens.dart';
+import '../widgets/app_icon.dart';
 import '../widgets/item_menu.dart';
 import '../widgets/reading_line.dart';
 import '../widgets/tonal_avatar.dart';
@@ -154,6 +157,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     final name = accounts.isEmpty ? null : accounts.first.displayName;
     final openThread = ref.watch(openThreadProvider);
     final phone = isCompactLayout(context, ref);
+    final gmail = PhoneLook.of(context) != null;
     // A card with nothing in it is not drawn (only Schedule is). With nothing
     // in the whole left column, the right column is the page.
     final leftHasSomething =
@@ -193,11 +197,27 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                 child: SingleChildScrollView(
                 key: const PageStorageKey('today-scroll'),
                 // On a phone the last card clears the write button.
-                padding: phone ? const EdgeInsets.fromLTRB(18, 12, 18, 88) : const EdgeInsets.fromLTRB(24, 14, 16, 24),
+                padding: gmail ? const EdgeInsets.only(bottom: 96) : (phone ? const EdgeInsets.fromLTRB(18, 12, 18, 88) : const EdgeInsets.fromLTRB(24, 14, 16, 24)),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (phone) ...[
+                    if (gmail) ...[
+                      // Gmail's grey line: the date, with "Up to date" at its
+                      // right end. Then the greeting on one line of its own.
+                      PhoneBand(
+                        _date(now),
+                        textKey: const ValueKey('today-date'),
+                        trailing: const Row(mainAxisSize: MainAxisSize.min, children: [_WaitingToSend(small: true), _UpToDate(small: true)]),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(_greeting(now, name), key: const ValueKey('today-greeting'), maxLines: 1, softWrap: false, style: TextStyle(fontSize: 26, height: 1.2, fontWeight: FontWeight.w400, color: scheme.onSurface)),
+                        ),
+                      ),
+                    ] else if (phone) ...[
                       // On a phone: the date with the small pills beside it,
                       // then the greeting on one line of its own, never wrapped.
                       Row(
@@ -238,7 +258,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                         ],
                       ),
                     const _Sentence(),
-                    const SizedBox(height: AppSpace.lg),
+                    if (!gmail) const SizedBox(height: AppSpace.lg),
                     if (two)
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -287,6 +307,9 @@ class _QuietDay extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
+    if (PhoneLook.of(context) != null) {
+      return const PhoneQuiet(key: ValueKey('today-quiet'), icon: Icons.wb_twilight_rounded, title: 'A quiet day.', message: 'Nothing needs your attention right now. Trips, deliveries and payments show here when there are any.', top: 60);
+    }
     return Padding(
       key: const ValueKey('today-quiet'),
       padding: const EdgeInsets.fromLTRB(24, 72, 24, 24),
@@ -295,7 +318,7 @@ class _QuietDay extends StatelessWidget {
           constraints: const BoxConstraints(maxWidth: 340),
           child: Column(
             children: [
-              Icon(Icons.wb_twilight_rounded, size: 44, color: scheme.surfaceContainerHighest),
+              AppIcon(Icons.wb_twilight_rounded, size: 44, color: scheme.surfaceContainerHighest),
               const SizedBox(height: 10),
               Text('A quiet day.', style: text.titleMedium!.copyWith(fontSize: 19, fontWeight: FontWeight.w500, color: scheme.onSurface)),
               const SizedBox(height: 6),
@@ -327,7 +350,11 @@ List<MailItem> _goodToKnowItems(WidgetRef ref) {
 /// its lines on a quiet card. A group with no lines is not drawn at all,
 /// unless it is [alwaysShown].
 class _Section extends StatelessWidget {
-  const _Section({required this.id, required this.icon, required this.title, required this.children, this.count, this.empty, this.alwaysShown = false, this.alarm, this.labelColor});
+  const _Section({required this.id, required this.icon, required this.title, required this.children, this.count, this.empty, this.alwaysShown = false, this.alarm, this.labelColor, this.boxed = true});
+
+  /// On the phone: whether each child is one line, to be put in a box of its
+  /// own. False when the one child draws its own boxes.
+  final bool boxed;
   final String id;
   final IconData icon;
   final String title;
@@ -349,6 +376,29 @@ class _Section extends StatelessWidget {
   Widget build(BuildContext context) {
     if (children.isEmpty && !alwaysShown) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme;
+    final look = PhoneLook.of(context);
+    if (look != null) {
+      // Gmail's list: a small label, then each line in its own box.
+      return Padding(
+        key: ValueKey('today-$id'),
+        padding: const EdgeInsets.only(bottom: 2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PhoneLabel(title, textKey: ValueKey('today-label-$id'), count: count != null && count! > 0 ? '$count' : null, countKey: ValueKey('today-count-$id')),
+            SegTint(
+              color: alarm == null ? null : Color.alphaBlend(alarm!.withValues(alpha: 0.22), look.row),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: children.isEmpty
+                    ? (empty == null ? const SizedBox.shrink() : PageLines(lines: [Padding(padding: const EdgeInsets.all(16), child: Text(empty!, style: lineSmall(context)))]))
+                    : (boxed ? PageLines(lines: children) : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children)),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     final tone = alarm ?? labelColor ?? scheme.onSurfaceVariant;
     final label = sectionLabel(context, color: tone);
     return Padding(
@@ -361,7 +411,7 @@ class _Section extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(4, 0, 6, 7),
             child: Row(
               children: [
-                Icon(icon, size: 15, color: tone),
+                AppIcon(icon, size: 15, color: tone),
                 const SizedBox(width: 7),
                 Expanded(child: Text(title.toUpperCase(), key: ValueKey('today-label-$id'), style: label)),
                 if (count != null && count! > 0) Text('$count', key: ValueKey('today-count-$id'), style: label.copyWith(letterSpacing: 0)),
@@ -418,7 +468,7 @@ class _WaitingToSend extends ConsumerWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.schedule_send_outlined, size: small ? 11 : 14, color: scheme.onTertiaryContainer),
+              AppIcon(Icons.schedule_send_outlined, size: small ? 11 : 14, color: scheme.onTertiaryContainer),
               SizedBox(width: small ? 4 : 6),
               Text('Sending $n', style: (small ? text.labelSmall! : text.labelMedium!).copyWith(color: scheme.onTertiaryContainer)),
             ],
@@ -476,6 +526,33 @@ class _UpToDateState extends ConsumerState<_UpToDate> {
     final text = Theme.of(context).textTheme;
     final behind = link.error != null;
     final small = widget.small;
+    if (PhoneLook.of(context) != null) {
+      // On Gmail's grey line: a dot, the words, and the round arrow.
+      final grey = TextStyle(fontSize: 12, color: scheme.onSurfaceVariant);
+      return Tooltip(
+        message: 'Check for new mail now',
+        child: InkWell(
+          key: const ValueKey('today-up-to-date'),
+          borderRadius: BorderRadius.circular(16),
+          onTap: _busy ? null : _check,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_busy)
+                  const SizedBox(key: ValueKey('today-checking'), width: 10, height: 10, child: CircularProgressIndicator(strokeWidth: 2))
+                else
+                  Container(width: 8, height: 8, decoration: BoxDecoration(color: behind ? scheme.error : const Color(0xFF63C174), shape: BoxShape.circle)),
+                const SizedBox(width: 6),
+                Text(_busy ? 'Checking…' : '${behind ? 'Last in step' : 'Up to date'} · ${_clock(at)}', maxLines: 1, style: grey),
+                if (!_busy) ...[const SizedBox(width: 6), AppIcon(Icons.refresh_rounded, size: 20, color: scheme.onSurfaceVariant)],
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return Tooltip(
       message: 'Check for new mail now',
       child: Material(
@@ -498,7 +575,7 @@ class _UpToDateState extends ConsumerState<_UpToDate> {
                 Text(_busy ? 'Checking…' : '${behind ? 'Last in step' : 'Up to date'} · ${_clock(at)}', style: (small ? text.labelSmall! : text.labelMedium!).copyWith(color: scheme.onSurfaceVariant)),
                 if (!_busy) ...[
                   SizedBox(width: small ? 4 : 6),
-                  Icon(Icons.refresh_rounded, size: small ? 11 : 14, color: scheme.onSurfaceVariant),
+                  AppIcon(Icons.refresh_rounded, size: small ? 11 : 14, color: scheme.onSurfaceVariant),
                 ],
               ],
             ),
@@ -525,6 +602,49 @@ class _Sentence extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     final now = DateTime.now();
     final sameDay = s.at.year == now.year && s.at.month == now.month && s.at.day == now.day;
+    if (PhoneLook.of(context) != null) {
+      // In the place Gmail gives its summary card.
+      final on = scheme.onPrimaryContainer;
+      return Container(
+        key: const ValueKey('today-sentence'),
+        margin: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+        padding: const EdgeInsets.fromLTRB(16, 8, 6, 14),
+        decoration: BoxDecoration(color: scheme.primaryContainer, borderRadius: BorderRadius.circular(20)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                AppIcon(Icons.auto_awesome_rounded, size: 18, fill: 1, color: on),
+                const SizedBox(width: 8),
+                Expanded(child: Text('The Lede', key: const ValueKey('today-sentence-label'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: on))),
+                IconButton(
+                  key: const ValueKey('today-sentence-dismiss'),
+                  tooltip: 'Dismiss',
+                  visualDensity: VisualDensity.compact,
+                  icon: AppIcon(Icons.close_rounded, size: 20, color: on),
+                  onPressed: () {
+                    final db = ref.read(databaseProvider);
+                    db.dismissDaySentence(s.at);
+                    sayDone(context, 'Dismissed. It comes back when the next one is written.', undo: () => db.dismissDaySentence(null));
+                  },
+                ),
+              ],
+            ),
+            Padding(
+              padding: const EdgeInsets.only(right: 10),
+              child: Text(timesInText(s.text), key: const ValueKey('today-sentence-text'), style: TextStyle(fontSize: 16, height: 1.45, color: on)),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Written ${sameDay ? _clock(s.at) : 'on ${const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][s.at.month - 1]} ${s.at.day} at ${_clock(s.at)}'}${s.after > 0 ? ', after ${s.after} new email${s.after == 1 ? '' : 's'}' : ''}',
+              key: const ValueKey('today-sentence-when'),
+              style: TextStyle(fontSize: 12, color: on.withValues(alpha: 0.8)),
+            ),
+          ],
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Container(
@@ -541,7 +661,7 @@ class _Sentence extends ConsumerWidget {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.auto_awesome_rounded, size: 14, color: scheme.primary),
+                      AppIcon(Icons.auto_awesome_rounded, size: 14, color: scheme.primary),
                       const SizedBox(width: 6),
                       Text('THE LEDE', key: const ValueKey('today-sentence-label'), style: sectionLabel(context, color: scheme.primary)),
                     ],
@@ -562,7 +682,7 @@ class _Sentence extends ConsumerWidget {
               key: const ValueKey('today-sentence-dismiss'),
               tooltip: 'Dismiss',
               visualDensity: VisualDensity.compact,
-              icon: Icon(Icons.close_rounded, size: 18, color: scheme.onSurfaceVariant),
+              icon: AppIcon(Icons.close_rounded, size: 18, color: scheme.onSurfaceVariant),
               onPressed: () {
                 final db = ref.read(databaseProvider);
                 final messenger = ScaffoldMessenger.of(context);
@@ -594,6 +714,73 @@ class _NeedsYou extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
     final small = rowSmall(context);
     final items = ref.watch(focusMailProvider).value ?? const <MailItem>[];
+    if (PhoneLook.of(context) != null) {
+      void open(MailItem i) {
+        ref.read(openMailProvider('focus').notifier).open(i.id);
+        openMail(ref, i);
+        ref.read(destinationProvider.notifier).select(Destination.focus, fromToday: true);
+      }
+
+      return _Section(
+        id: 'needs-you',
+        icon: Icons.bolt_rounded,
+        title: 'Needs you',
+        count: items.length,
+        children: [
+          for (final i in items.take(8))
+            Builder(builder: (context) {
+              final due = i.reading?.due;
+              final late = due != null && due.isBefore(DateTime.now());
+              final why = (i.reading?.line ?? '').isNotEmpty && i.reading!.line != i.ask ? i.reading!.line : '';
+              return Listener(
+                onPointerDown: (e) => lastPressAt = e.position,
+                child: PhoneMailRow(
+                  tapKey: ValueKey('needs-${i.id}'),
+                  onTap: () => open(i),
+                  onLongPress: () => showItemMenu(context, lastPressAt, _needsMenu(context, ref, i)),
+                  leading: TonalAvatar(identityKey: i.senderKey, name: i.senderName, size: 40),
+                  name: i.senderName,
+                  unread: i.unread,
+                  date: relativeTime(i.at),
+                  subject: i.ask,
+                  snippet: why,
+                  tags: [if (due != null) PhoneTag(late ? 'Late' : 'By ${dueShort(due)}', key: ValueKey('needs-by-${i.id}'), kind: late ? PhoneTagKind.late : PhoneTagKind.due)],
+                  end: [
+                    LineTap(key: ValueKey('needs-done-${i.id}'), icon: Icons.check_circle_outline_rounded, tooltip: 'Done', onTap: () => ref.read(databaseProvider).setMessagesDone([i.id], true)),
+                    LineTap(key: ValueKey('needs-later-${i.id}'), icon: Icons.schedule_rounded, tooltip: 'Later', onTap: () => putOffFocusMail(context, ref, i)),
+                  ],
+                  // An email written for the user to look over and send.
+                  below: (i.reading?.draft ?? '').isEmpty
+                      ? null
+                      : Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: FilledButton.tonalIcon(
+                              key: ValueKey('needs-draft-${i.id}'),
+                              style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+                              onPressed: () {
+                                open(i);
+                                ref.read(replyRequestProvider.notifier).open(ComposeRequest.reply(i.id, rowKey: i.rowKey, body: i.reading!.draft));
+                              },
+                              icon: const AppIcon(Icons.edit_note_rounded, size: 18),
+                              label: const Text('Review draft'),
+                            ),
+                          ),
+                        ),
+                ),
+              );
+            }),
+          if (items.length > 8)
+            PhoneItem(
+              tapKey: const ValueKey('needs-more'),
+              onTap: () => ref.read(destinationProvider.notifier).select(Destination.focus, fromToday: true),
+              title: '${items.length - 8} more in Focus',
+              trailing: AppIcon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
+            ),
+        ],
+      );
+    }
     return _Section(
       id: 'needs-you',
       icon: Icons.bolt_rounded,
@@ -664,21 +851,21 @@ class _NeedsYou extends ConsumerWidget {
                                     ref.read(destinationProvider.notifier).select(Destination.focus, fromToday: true);
                                     ref.read(replyRequestProvider.notifier).open(ComposeRequest.reply(i.id, rowKey: i.rowKey, body: i.reading!.draft));
                                   },
-                                  icon: const Icon(Icons.edit_note_rounded, size: 16),
+                                  icon: const AppIcon(Icons.edit_note_rounded, size: 16),
                                   label: const Text('Review draft'),
                                 ),
                               TextButton.icon(
                                 key: ValueKey('needs-done-${i.id}'),
                                 style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
                                 onPressed: () => ref.read(databaseProvider).setMessagesDone([i.id], true),
-                                icon: const Icon(Icons.check_rounded, size: 16),
+                                icon: const AppIcon(Icons.check_rounded, size: 16),
                                 label: const Text('Done'),
                               ),
                               TextButton.icon(
                                 key: ValueKey('needs-later-${i.id}'),
                                 style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
                                 onPressed: () => putOffFocusMail(context, ref, i),
-                                icon: const Icon(Icons.snooze_rounded, size: 16),
+                                icon: const AppIcon(Icons.snooze_rounded, size: 16),
                                 label: const Text('Later'),
                               ),
                             ],
@@ -721,6 +908,7 @@ class _WaitingOn extends ConsumerWidget {
     final unread = ref.watch(sentNotReadYetProvider).value ?? 0;
     final reading = 'Still reading $unread of the emails you sent, to see who has not answered.';
     final now = DateTime.now();
+    final gmail = PhoneLook.of(context) != null;
     return _Section(
       id: 'waiting-on',
       icon: Icons.hourglass_top_rounded,
@@ -728,6 +916,48 @@ class _WaitingOn extends ConsumerWidget {
       count: items.length,
       children: [
         for (final w in items)
+          if (gmail)
+            Listener(
+              onPointerDown: (e) => lastPressAt = e.position,
+              child: PhoneMailRow(
+                tapKey: ValueKey('waiting-${w.message.id}'),
+                onLongPress: () => showItemMenu(context, lastPressAt, _waitingMenu(context, ref, w)),
+                onTap: () {
+                  ref.read(expandedMessagesProvider.notifier).expand(w.message.id);
+                  final thread = w.message.threadKey;
+                  if (thread == null || thread.isEmpty) {
+                    openRow(ref.read, w.rowKey, fromToday: true);
+                  } else {
+                    ref.read(openThreadProvider.notifier).open(thread);
+                  }
+                },
+                leading: TonalAvatar(identityKey: w.rowKey.substring(2), name: w.name, size: 40),
+                name: w.name,
+                nameSpan: TextSpan(children: [TextSpan(text: w.name, style: const TextStyle(fontWeight: FontWeight.w700)), const TextSpan(text: ' has not answered')]),
+                snippet: '${w.asked.isNotEmpty ? 'You asked for: ${w.asked}' : (w.message.subject.isEmpty ? '(no subject)' : w.message.subject)} · you wrote ${_ago(w.sentAt, now)}',
+                snippetLines: 2,
+                below: Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Row(
+                    children: [
+                      FilledButton.tonalIcon(
+                        key: ValueKey('waiting-follow-up-${w.message.id}'),
+                        style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+                        onPressed: () async {
+                          await openRow(ref.read, w.rowKey);
+                          ref.read(replyRequestProvider.notifier).open(ComposeRequest.reply(w.message.id, rowKey: w.rowKey));
+                        },
+                        icon: const AppIcon(Icons.reply_rounded, size: 18),
+                        label: const Text('Follow up'),
+                      ),
+                      const Spacer(),
+                      LineTap(key: ValueKey('waiting-done-${w.message.id}'), icon: Icons.check_circle_outline_rounded, tooltip: 'Done', onTap: () => ref.read(databaseProvider).setMessagesDone([w.message.id], true)),
+                    ],
+                  ),
+                ),
+              ),
+            )
+          else
           InkWell(
             key: ValueKey('waiting-${w.message.id}'),
             onTapDown: (d) => lastPressAt = d.globalPosition,
@@ -788,7 +1018,7 @@ class _WaitingOn extends ConsumerWidget {
                     key: ValueKey('waiting-done-${w.message.id}'),
                     tooltip: 'Done',
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.check_rounded, size: 20),
+                    icon: const AppIcon(Icons.check_rounded, size: 20),
                     onPressed: () => ref.read(databaseProvider).setMessagesDone([w.message.id], true),
                   ),
                 ],
@@ -798,8 +1028,8 @@ class _WaitingOn extends ConsumerWidget {
         if (items.isNotEmpty && unread > 0)
           Padding(
             key: const ValueKey('waiting-reading'),
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text(reading, style: rowSmall(context)),
+            padding: gmail ? const EdgeInsets.all(16) : const EdgeInsets.symmetric(vertical: 8),
+            child: Text(reading, style: lineSmall(context)),
           ),
       ],
     );
@@ -825,13 +1055,17 @@ class _Schedule extends ConsumerWidget {
     final over = events.isEmpty && all.any((e) => e.startAt != null && !e.allDay);
     // Schedule always shows, also with nothing on it: then it is one quiet
     // line, not a card.
+    final gmail = PhoneLook.of(context) != null;
+    if (connected && events.isEmpty && gmail) {
+      return KeyedSubtree(key: const ValueKey('today-schedule'), child: PhoneBand(over ? 'Nothing more on your calendar today.' : 'Nothing on your calendar today.', textKey: const ValueKey('today-schedule-empty')));
+    }
     if (connected && events.isEmpty) {
       return Padding(
         key: const ValueKey('today-schedule'),
         padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
         child: Row(
           children: [
-            Icon(Icons.calendar_today_rounded, size: 15, color: scheme.onSurfaceVariant),
+            AppIcon(Icons.calendar_today_rounded, size: 15, color: scheme.onSurfaceVariant),
             const SizedBox(width: 9),
             Expanded(child: Text(over ? 'Nothing more on your calendar today.' : 'Nothing on your calendar today.', key: const ValueKey('today-schedule-empty'), style: rowSmall(context))),
           ],
@@ -847,11 +1081,11 @@ class _Schedule extends ConsumerWidget {
       children: [
         if (!connected)
           Padding(
-            padding: const EdgeInsets.fromLTRB(2, 2, 0, 6),
+            padding: gmail ? const EdgeInsets.fromLTRB(16, 8, 8, 8) : const EdgeInsets.fromLTRB(2, 2, 0, 6),
             child: Row(
               children: [
                 Expanded(
-                  child: Text('Connect your Google Calendar to see your day here. It is only read, never changed.', style: rowSmall(context)),
+                  child: Text('Connect your Google Calendar to see your day here. It is only read, never changed.', style: lineSmall(context)),
                 ),
                 TextButton(
                   key: const ValueKey('today-connect-calendar'),
@@ -874,7 +1108,23 @@ class _Schedule extends ConsumerWidget {
                 sayDone(context, 'Taken off Schedule. Your calendar is not changed.', undo: () => db.setEventDismissed(e.id, false));
               }),
             ],
-            child: Padding(
+            child: gmail
+                ? PhoneItem(
+                    leading: e.color == null
+                        ? const PhoneCircleIcon(Icons.event_rounded, tone: PhoneTone.blue)
+                        : Container(
+                            width: 36,
+                            height: 36,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(color: Color(e.color!).withValues(alpha: 0.28), shape: BoxShape.circle),
+                            child: AppIcon(Icons.event_rounded, size: 20, color: scheme.brightness == Brightness.dark ? Color.alphaBlend(Colors.white.withValues(alpha: 0.55), Color(e.color!)) : Color.alphaBlend(Colors.black.withValues(alpha: 0.35), Color(e.color!))),
+                          ),
+                    title: e.title,
+                    titleLines: 2,
+                    subtitle: (e.location ?? '').isEmpty ? null : e.location,
+                    trailing: Text(e.allDay ? 'All day' : _time(e.startAt!), style: lineBig(context).copyWith(fontFeatures: tabularFigures)),
+                  )
+                : Padding(
               padding: const EdgeInsets.symmetric(vertical: 10),
               child: Row(
                 children: [
@@ -973,6 +1223,7 @@ class _GoodToKnow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final items = _goodToKnowItems(ref);
+    final gmail = PhoneLook.of(context) != null;
     return _Section(
       id: 'good-to-know',
       icon: Icons.lightbulb_outline_rounded,
@@ -980,6 +1231,30 @@ class _GoodToKnow extends ConsumerWidget {
       count: items.length,
       children: [
         for (final i in items.take(10))
+          if (gmail)
+            Listener(
+              onPointerDown: (e) => lastPressAt = e.position,
+              child: PhoneItem(
+                tapKey: ValueKey('know-${i.id}'),
+                onLongPress: () => showItemMenu(context, lastPressAt, _knowMenu(context, ref, i)),
+                onTap: () {
+                  openMail(ref, i);
+                  if (i.person) {
+                    unawaited(openRow(ref.read, i.rowKey, fromToday: true));
+                  } else {
+                    ref.read(openMailProvider('feed').notifier).open(i.id);
+                    ref.read(destinationProvider.notifier).select(Destination.feed, fromToday: true);
+                  }
+                },
+                leading: const PhoneCircleIcon(Icons.lightbulb_outline_rounded, tone: PhoneTone.yellow),
+                title: i.line,
+                titleSpan: WidgetSpan(alignment: PlaceholderAlignment.baseline, baseline: TextBaseline.alphabetic, child: Text(i.line, key: ValueKey('know-line-${i.id}'), textScaler: TextScaler.noScaling, maxLines: 3, overflow: TextOverflow.ellipsis, style: lineTitle(context))),
+                titleLines: 3,
+                subtitle: [i.senderName, if (i.reading!.thing.isNotEmpty) i.reading!.thing, relativeTime(i.at)].join(' · '),
+                trailing: LineTap(key: ValueKey('know-done-${i.id}'), icon: Icons.check_rounded, tooltip: 'Done', onTap: () => ref.read(databaseProvider).setMessagesDone([i.id], true)),
+              ),
+            )
+          else
           InkWell(
             key: ValueKey('know-${i.id}'),
             onTapDown: (d) => lastPressAt = d.globalPosition,
@@ -1020,13 +1295,13 @@ class _GoodToKnow extends ConsumerWidget {
                     tooltip: 'Done',
                     visualDensity: VisualDensity.compact,
                     onPressed: () => ref.read(databaseProvider).setMessagesDone([i.id], true),
-                    icon: const Icon(Icons.check_rounded, size: 20),
+                    icon: const AppIcon(Icons.check_rounded, size: 20),
                   ),
                 ],
               ),
             ),
           ),
-        if (items.length > 10) Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text('and ${items.length - 10} more', style: rowSmall(context))),
+        if (items.length > 10) Padding(padding: gmail ? const EdgeInsets.all(16) : const EdgeInsets.symmetric(vertical: 8), child: Text('and ${items.length - 10} more', style: lineSmall(context))),
       ],
     );
   }
@@ -1051,6 +1326,7 @@ class _Travel extends ConsumerWidget {
       title: 'Travel',
       count: legs.length,
       alarm: alarm,
+      boxed: false,
       children: [if (legs.isNotEmpty) TravelLegs(legs: legs)],
     );
   }
@@ -1072,6 +1348,7 @@ class _Bookings extends ConsumerWidget {
       icon: Icons.event_available_rounded,
       title: 'Bookings',
       count: items.length,
+      boxed: false,
       children: [if (items.isNotEmpty) BookingLines(items: items)],
     );
   }
@@ -1101,6 +1378,7 @@ class _Fyi extends ConsumerWidget {
       icon: _look(card),
       title: card.title,
       count: due.length,
+      boxed: false,
       children: [if (due.isNotEmpty) TimelyStrip(embedded: true, card: card)],
     );
   }
@@ -1114,6 +1392,58 @@ class _Later extends ConsumerWidget {
     final rows = ref.watch(laterRowsProvider).value ?? const <LaterRow>[];
     final reminders = ref.watch(openRemindersProvider).value ?? const <Reminder>[];
     final mail = ref.watch(focusLaterProvider).value ?? const <MailItem>[];
+    if (PhoneLook.of(context) != null) {
+      final db = ref.read(databaseProvider);
+      return _Section(
+        id: 'later',
+        icon: Icons.snooze_rounded,
+        title: 'Later',
+        count: rows.length + reminders.length + mail.length,
+        children: [
+          for (final i in mail)
+            Listener(
+              onPointerDown: (e) => lastPressAt = e.position,
+              child: PhoneItem(
+                tapKey: ValueKey('later-mail-${i.id}'),
+                onLongPress: () => showItemMenu(context, lastPressAt, _laterMailMenu(context, ref, i)),
+                onTap: () {
+                  ref.read(openMailProvider('focus').notifier).open(i.id);
+                  openMail(ref, i);
+                  ref.read(destinationProvider.notifier).select(Destination.focus, fromToday: true);
+                },
+                leading: const PhoneCircleIcon(Icons.schedule_rounded),
+                title: i.ask,
+                titleLines: 2,
+                subtitle: '${i.senderName} · back ${describeSnooze(i.laterUntil!)}',
+                trailing: LineTap(key: ValueKey('later-mail-back-${i.id}'), icon: Icons.undo_rounded, tooltip: 'Bring back now', onTap: () => db.setLaterUntil(i.id, null)),
+              ),
+            ),
+          for (final r in rows)
+            Listener(
+              onPointerDown: (e) => lastPressAt = e.position,
+              child: PhoneItem(
+                tapKey: ValueKey('later-row-${r.rowKey}'),
+                onLongPress: () => showItemMenu(context, lastPressAt, [MenuChoice('back', 'Bring back now', Icons.undo_rounded, () => db.snoozeRow(r.rowKey, null))]),
+                onTap: () => openRow(ref.read, r.rowKey, fromToday: true),
+                leading: const PhoneCircleIcon(Icons.schedule_rounded),
+                title: r.name,
+                subtitle: 'Back ${describeSnooze(r.until)}',
+                trailing: LineTap(key: ValueKey('later-back-${r.rowKey}'), icon: Icons.undo_rounded, tooltip: 'Bring back now', onTap: () => db.snoozeRow(r.rowKey, null)),
+              ),
+            ),
+          for (final r in reminders)
+            PhoneItem(
+              tapKey: ValueKey('later-reminder-${r.id}'),
+              onTap: r.rowKey == null ? null : () => openRow(ref.read, r.rowKey, fromToday: true),
+              leading: const PhoneCircleIcon(Icons.notifications_none_rounded),
+              title: r.title,
+              titleLines: 2,
+              subtitle: 'Reminder ${describeSnooze(r.dueAt)}',
+              trailing: LineTap(key: ValueKey('later-reminder-done-${r.id}'), icon: Icons.check_rounded, tooltip: 'Done', onTap: () => db.setReminderDone(r.id, true)),
+            ),
+        ],
+      );
+    }
     return _Section(
       id: 'later',
       icon: Icons.snooze_rounded,
@@ -1195,7 +1525,7 @@ class _Later extends ConsumerWidget {
                     key: ValueKey('later-reminder-done-${r.id}'),
                     tooltip: 'Done',
                     visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.check_rounded, size: 20),
+                    icon: const AppIcon(Icons.check_rounded, size: 20),
                     onPressed: () => ref.read(databaseProvider).setReminderDone(r.id, true),
                   ),
                 ],
@@ -1236,6 +1566,16 @@ class _Done extends ConsumerWidget {
       empty: 'Nothing marked done yet today.',
       children: [
         for (final d in items)
+          if (PhoneLook.of(context) != null)
+            PhoneItem(
+              tapKey: ValueKey('done-${d.threadKey ?? d.title}'),
+              onTap: (d.threadKey ?? '').isEmpty ? null : () => ref.read(openThreadProvider.notifier).open(d.threadKey!),
+              leading: const PhoneCircleIcon(Icons.check_rounded, tone: PhoneTone.green),
+              title: d.title,
+              titleStyle: TextStyle(color: scheme.onSurfaceVariant, decoration: TextDecoration.lineThrough),
+              subtitle: d.who.isEmpty ? null : d.who,
+            )
+          else
           InkWell(
             key: ValueKey('done-${d.threadKey ?? d.title}'),
             onTap: (d.threadKey ?? '').isEmpty ? null : () => ref.read(openThreadProvider.notifier).open(d.threadKey!),
@@ -1243,7 +1583,7 @@ class _Done extends ConsumerWidget {
               padding: const EdgeInsets.symmetric(vertical: 9),
               child: Row(
                 children: [
-                  Icon(Icons.check_rounded, size: 16, color: scheme.onSurfaceVariant),
+                  AppIcon(Icons.check_rounded, size: 16, color: scheme.onSurfaceVariant),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(

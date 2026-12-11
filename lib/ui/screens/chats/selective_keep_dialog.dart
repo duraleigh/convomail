@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../store/database.dart';
 import '../../../store/people_queries.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 import 'people_list_pane.dart';
 
 /// "Delete all from this sender, but keep some" (spec 4.16). Lists the
@@ -80,7 +81,7 @@ class _SelectiveKeepDialogState extends ConsumerState<_SelectiveKeepDialog> {
                           onChanged: (v) => setState(() => v == true ? _delete.add(m.id) : _delete.remove(m.id)),
                           title: Text(m.subject.isEmpty ? '(no subject)' : m.subject, maxLines: 1, overflow: TextOverflow.ellipsis),
                           subtitle: Text('${m.isFromMe ? 'You · ' : ''}${relativeTime(m.date ?? m.internalDate)}', style: text.bodySmall),
-                          secondary: m.hasAttachments ? const Icon(Icons.attach_file_rounded, size: 18) : null,
+                          secondary: m.hasAttachments ? const AppIcon(Icons.attach_file_rounded, size: 18) : null,
                         );
                       },
                     ),

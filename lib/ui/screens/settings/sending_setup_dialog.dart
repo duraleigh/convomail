@@ -12,6 +12,7 @@ import '../../../platform/credential_store.dart';
 import '../../../store/compose_queries.dart';
 import '../../../store/database.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/app_icon.dart';
 
 /// Sets up an address to send through its own mail server: one password,
 /// checked against the server before it is saved. Returns true when saved.
@@ -127,7 +128,7 @@ class _SendingSetupDialogState extends ConsumerState<SendingSetupDialog> {
                   alignment: Alignment.centerLeft,
                   child: TextButton.icon(
                     onPressed: () => launchUrl(Uri.parse(provider.appPasswordUrl!)),
-                    icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                    icon: const AppIcon(Icons.open_in_new_rounded, size: 16),
                     label: Text('Open ${Uri.parse(provider.appPasswordUrl!).host}'),
                   ),
                 ),

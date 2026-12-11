@@ -6,7 +6,10 @@ import '../../app/people_state.dart';
 import '../../domain/piles.dart';
 import '../../store/mail_queries.dart';
 import '../../sync/row_actions.dart';
+import '../phone/phone_parts.dart';
+import '../theme/phone_theme.dart';
 import '../theme/tokens.dart';
+import '../widgets/app_icon.dart';
 import '../widgets/category_color.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/reading_line.dart';
@@ -106,8 +109,10 @@ class NoiseScreen extends ConsumerWidget {
     final open = groups.where((g) => g.key == openKey).firstOrNull;
     final openId = ref.watch(openMailProvider('noise'));
     final openItem = open?.items.where((i) => i.id == openId).firstOrNull;
+    final phone = PhoneLook.of(context) != null;
 
     return MailSplit(
+      detailOwnsBar: phone,
       // On a phone: a sender's emails fill the screen, then one email does.
       detailOpen: open != null,
       onCloseDetail: () {
@@ -140,6 +145,37 @@ class NoiseScreen extends ConsumerWidget {
                           final w = g.since(week);
                           final t = g.since(today);
                           final selected = g.key == openKey;
+                          if (phone) {
+                            // One short line for each sender, as Gmail draws
+                            // Promotions and Social, with a pill for what is new.
+                            final (icon, tone) = noiseLook(g.tag);
+                            final (_, pillColor) = PhoneCircleIcon.colors(tone, scheme);
+                            return PhoneSegItem(
+                              first: i == 0,
+                              last: i == groups.length - 1,
+                              child: PhoneItem(
+                                tapKey: ValueKey('noise-row-${g.key}'),
+                                onTap: () {
+                                  ref.read(openNoiseGroupProvider.notifier).open(g.key);
+                                  ref.read(openMailProvider('noise').notifier).open(null);
+                                },
+                                leading: PhoneCircleIcon(icon, tone: tone),
+                                title: g.title,
+                                subtitle: [
+                                  w > 0 ? '$w this week' : '${g.items.length} email${g.items.length == 1 ? '' : 's'}',
+                                  if (w > 0 && g.items.length > w) '${g.items.length} in all',
+                                  '${g.senders} sender${g.senders == 1 ? '' : 's'}',
+                                ].join(' · '),
+                                trailing: t > 0
+                                    ? Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                        decoration: BoxDecoration(color: tone == PhoneTone.plain ? scheme.secondaryContainer : (scheme.brightness == Brightness.dark ? pillColor : PhoneCircleIcon.colors(tone, scheme).$1), borderRadius: BorderRadius.circular(10)),
+                                        child: Text('$t today', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: tone == PhoneTone.plain ? scheme.onSecondaryContainer : (scheme.brightness == Brightness.dark ? const Color(0xFF06210F) : pillColor))),
+                                      )
+                                    : Text(relativeTime(g.newest), style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                              ),
+                            );
+                          }
                           return Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 1),
                             child: Material(
@@ -195,13 +231,13 @@ class NoiseScreen extends ConsumerWidget {
           ),
           if (items.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 12, 14),
+              padding: phone ? const EdgeInsets.fromLTRB(16, 8, 16, 12) : const EdgeInsets.fromLTRB(20, 4, 12, 14),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: FilledButton.tonalIcon(
                   key: const ValueKey('noise-archive-all'),
                   onPressed: () => _archive(context, ref, items, 'all ${items.length} emails in ${tag == null || !tags.contains(tag) ? 'Noise' : pluralTag(tag)}', confirm: true),
-                  icon: const Icon(Icons.archive_outlined, size: 18),
+                  icon: const AppIcon(Icons.archive_outlined, size: 18),
                   label: Text('Archive all ${items.length}'),
                 ),
               ),
@@ -216,6 +252,18 @@ class NoiseScreen extends ConsumerWidget {
     );
   }
 }
+
+/// The round picture and its color for a kind of Noise.
+(IconData, PhoneTone) noiseLook(String? tag) => switch (tag) {
+      'Promotion' => (Icons.sell_outlined, PhoneTone.green),
+      'Social' => (Icons.group_outlined, PhoneTone.blue),
+      'Newsletter' => (Icons.article_outlined, PhoneTone.teal),
+      'Notification' || 'Updates' => (Icons.info_outline_rounded, PhoneTone.orange),
+      'Receipt' => (Icons.receipt_long_outlined, PhoneTone.orange),
+      'Delivery' => (Icons.local_shipping_outlined, PhoneTone.green),
+      'Travel' => (Icons.flight_outlined, PhoneTone.blue),
+      _ => (Icons.mail_outline_rounded, PhoneTone.plain),
+    };
 
 /// Archives [items] (they leave the inbox and Noise; nothing is deleted),
 /// with Undo for a few seconds.
@@ -276,6 +324,78 @@ class _NoisePane extends ConsumerWidget {
     final n = group.items.length;
     final reasons = group.many ? ['These are single emails from ${group.senders} senders, all of the same kind.', ...whyReasons(first).take(1)] : whyReasons(first);
 
+    if (PhoneLook.of(context) != null) {
+      String subject(MailItem i) => group.many ? '${i.senderName}: ${i.subject.isEmpty ? '(no subject)' : i.subject}' : (i.subject.isEmpty ? '(no subject)' : i.subject);
+      return PhonePage(
+        bar: PhoneAppBar(onBack: PhoneBack.of(context), backKey: phoneBackKey),
+        child: ListView(
+          key: ValueKey('noise-pane-${group.key}'),
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
+              child: Row(
+                children: [
+                  TonalAvatar(identityKey: group.many ? 'noise-${group.tag}' : first.senderKey, name: group.title, size: 44),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(group.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w500, color: scheme.onSurface)),
+                        Text('${group.many ? '${group.senders} senders' : first.senderKey} · $n email${n == 1 ? '' : 's'}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const PhoneLabel('Why this is in Noise'),
+            PhoneSeg(children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final r in reasons) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text('• $r', style: TextStyle(fontSize: 14, height: 1.45, color: scheme.onSurface))),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (!group.many) ...[
+                          FilledButton.tonal(key: const ValueKey('noise-to-feed'), onPressed: () => moveSenderOf(context, ref, first, pile: FeedsPile.feed), child: const Text('Move to Feed')),
+                          FilledButton.tonal(key: const ValueKey('noise-person'), onPressed: () => moveSenderOf(context, ref, first), child: const Text('This is a person')),
+                        ],
+                        OutlinedButton(key: const ValueKey('noise-archive-group'), onPressed: () => _archive(context, ref, group.items, '$n emails'), child: Text(n == 1 ? 'Archive it' : 'Archive all $n')),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ]),
+            PhoneLabel('Emails', count: '$n'),
+            PhoneSeg(
+              read: [for (final i in group.items) !i.unread],
+              children: [
+                for (final i in group.items)
+                  PhoneItem(
+                    tapKey: ValueKey('noise-email-${i.id}'),
+                    onTap: () {
+                      ref.read(openMailProvider('noise').notifier).open(i.id);
+                      openMail(ref, i);
+                    },
+                    title: subject(i),
+                    titleStyle: TextStyle(fontWeight: i.unread ? FontWeight.w700 : FontWeight.w400),
+                    trailing: Text(relativeTime(i.at), style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.fromLTRB(0, 8, 12, 12),
       child: Material(
@@ -310,7 +430,7 @@ class _NoisePane extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(children: [
-                    Icon(Icons.help_outline_rounded, size: 18, color: scheme.onSurfaceVariant),
+                    AppIcon(Icons.help_outline_rounded, size: 18, color: scheme.onSurfaceVariant),
                     const SizedBox(width: 8),
                     Text('Why this is in Noise', style: text.titleSmall!.copyWith(color: scheme.onSurfaceVariant)),
                   ]),
@@ -324,20 +444,20 @@ class _NoisePane extends ConsumerWidget {
                       if (!group.many) ...[
                         FilledButton.tonalIcon(
                           key: const ValueKey('noise-to-feed'),
-                          icon: const Icon(Icons.rss_feed_rounded, size: 18),
+                          icon: const AppIcon(Icons.rss_feed_rounded, size: 18),
                           label: const Text('Move to Feed'),
                           onPressed: () => moveSenderOf(context, ref, first, pile: FeedsPile.feed),
                         ),
                         FilledButton.tonalIcon(
                           key: const ValueKey('noise-person'),
-                          icon: const Icon(Icons.chat_bubble_outline_rounded, size: 18),
+                          icon: const AppIcon(Icons.chat_bubble_outline_rounded, size: 18),
                           label: const Text('This is a person'),
                           onPressed: () => moveSenderOf(context, ref, first),
                         ),
                       ],
                       OutlinedButton.icon(
                         key: const ValueKey('noise-archive-group'),
-                        icon: const Icon(Icons.archive_outlined, size: 18),
+                        icon: const AppIcon(Icons.archive_outlined, size: 18),
                         label: Text(n == 1 ? 'Archive it' : 'Archive all $n'),
                         onPressed: () => _archive(context, ref, group.items, '$n emails'),
                       ),

@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../mail/models.dart';
 import '../../../../store/compose_queries.dart';
 import '../../../../store/database.dart';
+import '../../../phone/phone_parts.dart';
+import '../../../theme/phone_theme.dart';
 import '../../../theme/tokens.dart';
 import '../../../widgets/tonal_avatar.dart';
 
@@ -88,12 +90,18 @@ class _RecipientFieldState extends ConsumerState<RecipientField> {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final db = ref.watch(databaseProvider);
+    // The phone's look: Gmail's address line, 56 tall, with outlined chips.
+    final gmail = PhoneLook.of(context) != null;
+    final lineHeight = gmail ? 56.0 : 44.0;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
+      padding: gmail ? const EdgeInsets.fromLTRB(16, 0, 4, 0) : const EdgeInsets.symmetric(horizontal: 4),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (gmail)
+            SizedBox(height: 56, child: Align(alignment: Alignment.centerLeft, widthFactor: 1, child: Padding(padding: const EdgeInsets.only(right: 12), child: Text(widget.label, style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant)))))
+          else
           Padding(
             padding: const EdgeInsets.only(top: 12),
             child: SizedBox(
@@ -121,7 +129,7 @@ class _RecipientFieldState extends ConsumerState<RecipientField> {
                     // On a phone, a row that already has a name keeps to one
                     // line: the space for typing another name is folded to a
                     // sliver at the end, and opens when the row is tapped.
-                    final narrow = constraints.maxWidth < 300;
+                    final narrow = gmail || constraints.maxWidth < 300;
                     final folded = narrow && widget.recipients.isNotEmpty && !focusNode.hasFocus && controller.text.isEmpty;
                     return GestureDetector(
                       behavior: HitTestBehavior.translucent,
@@ -148,14 +156,16 @@ class _RecipientFieldState extends ConsumerState<RecipientField> {
                             // space, so it is level with the label whether or
                             // not the typing space shares its line.
                             SizedBox(
-                              height: 44,
+                              height: lineHeight,
                               child: Align(
                                 alignment: Alignment.centerLeft,
                                 widthFactor: 1,
                                 child: ConstrainedBox(
                                 // On a phone a long name ends in dots before it pushes anything onto a second line.
                                 constraints: BoxConstraints(maxWidth: narrow ? (constraints.maxWidth - 32).clamp(80, 400).toDouble() : double.infinity),
-                                child: InputChip(
+                                child: gmail
+                                    ? _GmailChip(key: ValueKey('chip-${widget.label}-${r.address}'), who: r, onRemove: () => _remove(r))
+                                    : InputChip(
                               key: ValueKey('chip-${widget.label}-${r.address}'),
                               avatar: TonalAvatar(identityKey: r.address.toLowerCase(), name: r.name.isEmpty ? r.address : r.name, size: 20),
                               label: Text(r.name.isEmpty ? r.address : r.name, style: text.labelLarge!.copyWith(fontWeight: FontWeight.w500)),
@@ -242,8 +252,57 @@ class _RecipientFieldState extends ConsumerState<RecipientField> {
               },
             ),
           ),
-          if (widget.trailing != null) Padding(padding: const EdgeInsets.only(top: 4), child: widget.trailing!),
+          if (widget.trailing != null) gmail ? SizedBox(height: 56, child: Center(child: widget.trailing!)) : Padding(padding: const EdgeInsets.only(top: 4), child: widget.trailing!),
         ],
+      ),
+    );
+  }
+}
+
+/// Gmail's chip for one person: a thin outline, their round picture, their
+/// name. A tap shows the address and "Remove".
+class _GmailChip extends StatelessWidget {
+  const _GmailChip({super.key, required this.who, required this.onRemove});
+  final RemoteAddress who;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final name = who.name.isEmpty ? who.address : who.name;
+    return Material(
+      color: Colors.transparent,
+      shape: StadiumBorder(side: BorderSide(color: scheme.outline)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () async {
+          final box = context.findRenderObject() as RenderBox;
+          final at = box.localToGlobal(Offset.zero) & box.size;
+          final screen = MediaQuery.sizeOf(context);
+          final picked = await showMenu<String>(
+            context: context,
+            position: RelativeRect.fromLTRB(at.left, at.bottom + 4, screen.width - at.right, 0),
+            items: [
+              PopupMenuItem(enabled: false, child: Text(who.address, style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant))),
+              const PopupMenuItem(value: 'remove', child: MenuLine(Icons.close_rounded, 'Remove')),
+            ],
+          );
+          if (picked == 'remove') onRemove();
+        },
+        child: SizedBox(
+          height: 32,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 12, 0),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TonalAvatar(identityKey: who.address.toLowerCase(), name: name, size: 24),
+                const SizedBox(width: 8),
+                Flexible(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: scheme.onSurface))),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

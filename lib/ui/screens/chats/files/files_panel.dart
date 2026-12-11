@@ -9,6 +9,7 @@ import '../../../../store/database.dart';
 import '../../../../store/people_queries.dart';
 import '../../../../sync/attachment_service.dart';
 import '../../../theme/tokens.dart';
+import '../../../widgets/app_icon.dart';
 import '../../../widgets/connected_button_group.dart';
 import '../../../widgets/empty_state.dart';
 import '../../../widgets/grouped_list.dart';
@@ -111,7 +112,7 @@ class _FilesPanelState extends ConsumerState<FilesPanel> with SingleTickerProvid
                             padding: const EdgeInsets.fromLTRB(20, 14, 8, 6),
                             child: Row(
                               children: [
-                                Icon(Icons.folder_outlined, color: scheme.primary),
+                                AppIcon(Icons.folder_outlined, color: scheme.primary),
                                 const SizedBox(width: 10),
                                 Expanded(
                                   child: Column(
@@ -137,7 +138,7 @@ class _FilesPanelState extends ConsumerState<FilesPanel> with SingleTickerProvid
                                   ),
                                 ),
                                 const SizedBox(width: 4),
-                                IconButton(tooltip: 'Close (Esc)', onPressed: _close, icon: const Icon(Icons.close_rounded)),
+                                IconButton(tooltip: 'Close (Esc)', onPressed: _close, icon: const AppIcon(Icons.close_rounded)),
                               ],
                             ),
                           ),
@@ -252,13 +253,13 @@ class _FeaturedCard extends ConsumerWidget {
                           onPressed: downloading ? null : () => openAttachment(context, ref, a),
                           icon: downloading
                               ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                              : Icon(canPreviewInApp(a) ? Icons.visibility_outlined : Icons.open_in_new_rounded, size: 18),
+                              : AppIcon(canPreviewInApp(a) ? Icons.visibility_outlined : Icons.open_in_new_rounded, size: 18),
                           label: Text(canPreviewInApp(a) ? 'Quick look' : 'Open'),
                         ),
                         const SizedBox(width: 8),
                         TextButton.icon(
                           onPressed: downloading ? null : () => saveAttachmentAs(context, ref, a),
-                          icon: const Icon(Icons.download_rounded, size: 18),
+                          icon: const AppIcon(Icons.download_rounded, size: 18),
                           label: const Text('Save as…'),
                         ),
                       ],
@@ -302,7 +303,7 @@ class _FileTile extends ConsumerWidget {
           if (downloading)
             const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)))
           else
-            IconButton(tooltip: 'Save as…', onPressed: () => saveAttachmentAs(context, ref, a), icon: const Icon(Icons.download_rounded, size: 20)),
+            IconButton(tooltip: 'Save as…', onPressed: () => saveAttachmentAs(context, ref, a), icon: const AppIcon(Icons.download_rounded, size: 20)),
         ],
       ),
       onTap: downloading ? null : () => openAttachment(context, ref, a),
@@ -355,7 +356,7 @@ class _GridView extends ConsumerWidget {
                       children: [
                         LayoutBuilder(builder: (context, c) => AttachmentThumb(attachment: a, size: c.maxWidth, radius: 0)),
                         if (!f.isLocal && !downloading)
-                          Positioned(right: 6, bottom: 6, child: Icon(Icons.cloud_download_outlined, size: 18, color: scheme.onSurfaceVariant)),
+                          Positioned(right: 6, bottom: 6, child: AppIcon(Icons.cloud_download_outlined, size: 18, color: scheme.onSurfaceVariant)),
                         if (downloading) const Center(child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))),
                       ],
                     ),

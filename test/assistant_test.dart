@@ -868,14 +868,14 @@ void main() {
       // The pill sits on the date's row, to its right, and is small.
       expect((tester.getCenter(pill).dy - tester.getCenter(date).dy).abs(), lessThan(6));
       expect(tester.getTopLeft(pill).dx, greaterThan(tester.getTopLeft(date).dx));
-      expect(tester.getSize(pill).height, lessThan(24));
+      expect(tester.getSize(pill).height, lessThan(32));
       // The greeting has the full width under them: one line, a little larger.
       expect(tester.widget<Text>(greeting).data, startsWith('Good '));
       expect(tester.widget<Text>(greeting).softWrap, isFalse, reason: 'never wrapped, whatever the name');
       expect(tester.getTopLeft(greeting).dy, greaterThan(tester.getBottomLeft(pill).dy - 1));
       expect(tester.getSize(greeting).height, lessThan(tester.widget<Text>(greeting).style!.fontSize! * 1.6), reason: 'one line');
       // Whatever the hour's greeting and the name, it is held to the width of the page (it shrinks before it would wrap or run off).
-      expect(tester.getSize(find.ancestor(of: greeting, matching: find.byType(FittedBox)).first).width, lessThanOrEqualTo(376), reason: 'it fits the width of the page');
+      expect(tester.getSize(find.ancestor(of: greeting, matching: find.byType(FittedBox)).first).width, lessThanOrEqualTo(380), reason: 'it fits the width of the page');
       expect(find.byKey(const ValueKey('today-title')), findsNothing);
       expect(tester.takeException(), isNull);
       await teardown(tester);

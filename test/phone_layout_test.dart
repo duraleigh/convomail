@@ -117,14 +117,25 @@ void main() {
 
   tearDown(() async => db.close());
 
-  testWidgets('a phone shows one screen at a time, with Précis, Focus, Chats, Feed and More along the bottom', (tester) async {
+  testWidgets('a phone shows one screen at a time, with four pictures along the bottom (Précis, Focus, Chats, Feed) and no words', (tester) async {
     await pump(tester, Destination.today);
     final bar = find.byKey(const ValueKey('compact-bar'));
     expect(bar, findsOneWidget);
-    for (final label in ['Précis', 'Focus', 'Chats', 'Feed', 'More']) {
-      expect(find.descendant(of: bar, matching: find.text(label)), findsOneWidget, reason: label);
+    for (final tab in ['today', 'focus', 'chats', 'feed']) {
+      expect(find.descendant(of: bar, matching: find.byKey(ValueKey('bar-$tab'))), findsOneWidget, reason: tab);
     }
-    expect(find.descendant(of: bar, matching: find.text('Noise')), findsNothing);
+    for (final word in ['Précis', 'Focus', 'Chats', 'Feed', 'More', 'Noise']) {
+      expect(find.descendant(of: bar, matching: find.text(word)), findsNothing, reason: 'pictures only: $word');
+    }
+    // Gmail's frame: the round search bar with the menu at its left and the account at its right.
+    expect(find.byKey(const ValueKey('compact-menu')), findsOneWidget);
+    expect(find.byKey(const ValueKey('compact-search')), findsOneWidget);
+    expect(find.text('Search in mail'), findsOneWidget);
+    // The side menu carries the same count.
+    await tester.tap(find.byKey(const ValueKey('compact-menu')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.byKey(const ValueKey('menu-count-focus'))).data, '2');
+    await back(tester);
     expect(find.byType(NavigationRail), findsNothing, reason: 'no side rail on a phone');
     // The one number on the bar: how many emails need you.
     expect(find.descendant(of: find.byKey(const ValueKey('focus-badge')), matching: find.text('2')), findsWidgets);
@@ -139,12 +150,12 @@ void main() {
     final style = tester.widget<Text>(greeting).style!;
     expect(tester.widget<Text>(greeting).maxLines, 1);
     expect(tester.getSize(greeting).height, lessThan(style.fontSize! * 1.6), reason: 'one line');
-    expect(style.fontSize, greaterThan(Theme.of(tester.element(greeting)).textTheme.headlineMedium!.fontSize!), reason: 'a little larger than before');
+    expect(style.fontSize, 26);
     expect(tester.getTopLeft(greeting).dy, greaterThan(tester.getBottomLeft(find.byKey(const ValueKey('today-date'))).dy - 1), reason: 'under the date');
     await teardown(tester);
   });
 
-  testWidgets('the write button on the Précis page is smaller, steps out of the way while the page is moved, and comes back when it rests', (tester) async {
+  testWidgets('Compose is the wide button on every list; on the Précis page it steps out of the way while the page is moved, and comes back when it rests', (tester) async {
     // Enough on the page for it to scroll.
     for (var n = 0; n < 8; n++) {
       got('person$n@x.example', 'Person $n', 'Question $n', id: '<q$n@x>');
@@ -158,7 +169,8 @@ void main() {
     await pump(tester, Destination.today);
     final button = find.byKey(const ValueKey('compact-compose'));
     double scale() => tester.widget<AnimatedScale>(find.byKey(const ValueKey('compact-compose-tuck'))).scale;
-    expect(tester.getSize(button), const Size(48, 48), reason: 'smaller than on the other pages');
+    expect(tester.getSize(button).height, 56);
+    expect(find.descendant(of: button, matching: find.text('Compose')), findsOneWidget);
     expect(scale(), 1);
     // The last card clears the button: the page can be moved up past it.
     final page = find.byKey(const PageStorageKey('today-scroll'));
@@ -180,7 +192,7 @@ void main() {
     expect(scale(), 1);
 
     // On the other pages it is as it was.
-    await tester.tap(find.descendant(of: find.byKey(const ValueKey('compact-bar')), matching: find.text('Chats')));
+    await tester.tap(find.byKey(const ValueKey('bar-chats')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('compact-compose-tuck')), findsNothing);
     expect(tester.getSize(find.byKey(const ValueKey('compact-compose'))).width, greaterThan(48));
@@ -232,13 +244,13 @@ void main() {
     await back(tester);
     expect(c.read(destinationProvider), Destination.today);
     expect(find.byKey(const ValueKey('compact-bar')), findsOneWidget);
-    await tester.tap(find.descendant(of: find.byKey(const ValueKey('compact-bar')), matching: find.text('Focus')));
+    await tester.tap(find.byKey(const ValueKey('bar-focus')));
     await tester.pumpAndSettle();
     // The bar works: Chats opens, and coming back to Focus shows the list.
-    await tester.tap(find.descendant(of: find.byKey(const ValueKey('compact-bar')), matching: find.text('Chats')));
+    await tester.tap(find.byKey(const ValueKey('bar-chats')));
     await tester.pumpAndSettle();
     expect(c.read(destinationProvider), Destination.chats);
-    await tester.tap(find.descendant(of: find.byKey(const ValueKey('compact-bar')), matching: find.text('Focus')));
+    await tester.tap(find.byKey(const ValueKey('bar-focus')));
     await tester.pumpAndSettle();
     expect(find.textContaining('1 email needs you'), findsOneWidget);
     expect(find.byKey(const ValueKey('compact-bar')), findsOneWidget);
@@ -276,10 +288,14 @@ void main() {
     await pump(tester, Destination.focus);
     await tester.tap(find.byKey(ValueKey('mail-row-${renee!.id}')));
     await tester.pumpAndSettle();
-    // The heading: the title runs the width of the screen, with Done, Later and Reply under it.
+    // The heading: Done, Later and "mark unread" are pictures in the top bar; the title has the line under them.
     final title = find.text('Spring dates');
     expect(tester.getSize(title).width, greaterThan(250), reason: 'the title is not squeezed by the buttons');
-    expect(tester.getTopLeft(find.byKey(const ValueKey('mail-done'))).dy, greaterThan(tester.getBottomLeft(title).dy - 1), reason: 'Done sits under the title');
+    expect(tester.getBottomLeft(find.byKey(const ValueKey('mail-done'))).dy, lessThan(tester.getTopLeft(title).dy + 1), reason: 'Done sits in the bar over the title');
+    expect(find.byKey(const ValueKey('compact-back')), findsOneWidget);
+    for (final k in ['mail-reply', 'mail-reply-all', 'mail-forward']) {
+      expect(tester.getSize(find.byKey(ValueKey(k))).height, 48, reason: 'the three pills at the bottom');
+    }
 
     await tester.tap(find.byKey(const ValueKey('mail-reply')));
     await tester.pumpAndSettle();
@@ -466,50 +482,63 @@ void main() {
     await teardown(tester);
   });
 
-  testWidgets('More holds Noise, Done, Sent and Settings; Back steps out the way you came in', (tester) async {
+  testWidgets('the side menu holds every part of the app; Back from any of them goes to the Précis page', (tester) async {
     final c = await pump(tester, Destination.today, joined: true);
-    await tester.tap(find.descendant(of: find.byKey(const ValueKey('compact-bar')), matching: find.text('More')));
-    await tester.pumpAndSettle();
-    for (final key in ['noise', 'done', 'sent', 'settings']) {
-      expect(find.byKey(ValueKey('more-$key')), findsOneWidget, reason: key);
+    Future<void> menu(String place) async {
+      await tester.tap(find.byKey(const ValueKey('compact-menu')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('phone-menu')), findsOneWidget);
+      await tester.tap(find.byKey(ValueKey('menu-$place')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('phone-menu')), findsNothing, reason: 'the menu closes when a place is picked');
     }
-    // Noise.
-    await tester.tap(find.byKey(const ValueKey('more-noise')));
+
+    await tester.tap(find.byKey(const ValueKey('compact-menu')));
     await tester.pumpAndSettle();
+    for (final key in ['today', 'focus', 'chats', 'feed', 'sent', 'done', 'attachments', 'noise', 'settings']) {
+      expect(find.byKey(ValueKey('menu-$key')), findsOneWidget, reason: key);
+    }
+    await back(tester);
+    expect(find.byKey(const ValueKey('phone-menu')), findsNothing, reason: 'Back closes the menu');
+    // Noise.
+    await menu('noise');
     expect(c.read(destinationProvider), Destination.noise);
     expect(find.text('FlashDeals'), findsWidgets);
     expect(tester.takeException(), isNull);
     await back(tester);
-    expect(find.byKey(const ValueKey('more-noise')), findsOneWidget, reason: 'Back from Noise returns to More');
+    expect(c.read(destinationProvider), Destination.today, reason: 'Back from Noise goes to the Précis page');
     // Done.
-    await tester.tap(find.byKey(const ValueKey('more-done')));
-    await tester.pumpAndSettle();
+    await menu('done');
     expect(find.text('Nothing marked done yet today.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await back(tester);
-    expect(find.byKey(const ValueKey('more-done')), findsOneWidget);
+    expect(find.byKey(const ValueKey('today-greeting')), findsOneWidget);
     // Sent: Chats, showing the people you wrote to.
-    await tester.tap(find.byKey(const ValueKey('more-sent')));
-    await tester.pumpAndSettle();
+    await menu('sent');
     expect(c.read(destinationProvider), Destination.chats);
     expect(c.read(peopleFilterProvider), PeopleFilter.sent);
-    // Settings: its list first, then one page, then back to the list, then to More.
-    await tester.tap(find.descendant(of: find.byKey(const ValueKey('compact-bar')), matching: find.text('More')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('more-settings')));
-    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    // Attachments.
+    await menu('attachments');
+    expect(c.read(destinationProvider), Destination.attachments);
+    expect(find.byKey(const ValueKey('attachments-search')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    // Settings: its list first, then one page, then back to the list, then to the Précis page.
+    await menu('settings');
     expect(find.byKey(const ValueKey('settings-row-devices')), findsOneWidget);
     expect(find.byKey(const ValueKey('settings-row-keyboard')), findsNothing, reason: 'a phone has no keyboard shortcuts page');
     expect(find.byKey(const ValueKey('settings-row-defaultApp')), findsNothing);
+    expect(find.byKey(const ValueKey('compact-bar')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('settings-row-notifications')));
     await tester.pumpAndSettle();
     expect(find.text('Alerts on your phones'), findsOneWidget);
     expect(find.byKey(const ValueKey('alerts-quiet')), findsOneWidget);
-    expect(find.byKey(const ValueKey('compact-bar')), findsNothing);
     expect(tester.takeException(), isNull);
     await back(tester);
     expect(find.byKey(const ValueKey('settings-row-devices')), findsOneWidget);
     await back(tester);
-    expect(find.byKey(const ValueKey('more-settings')), findsOneWidget);
+    expect(c.read(destinationProvider), Destination.today);
+    expect(find.byKey(const ValueKey('compact-bar')), findsOneWidget);
     await teardown(tester);
   });
 

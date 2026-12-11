@@ -6,6 +6,7 @@ import '../../app/layout.dart';
 import '../../app/people_state.dart';
 import '../../app/settings.dart';
 import '../shell/split_pane.dart';
+import '../theme/phone_theme.dart';
 import '../theme/tokens.dart';
 import 'chats/compose/compose_pane.dart';
 import 'chats/conversation_pane.dart';
@@ -23,6 +24,8 @@ class ChatsScreen extends ConsumerWidget {
     return SplitPane(
       // On a phone: the list of people, then one conversation (or a new message).
       compact: compact,
+      // On the phone a conversation, and a new email, draw Gmail's top bar themselves.
+      detailOwnsBar: PhoneLook.of(context) != null,
       detailOpen: compose != null || (compact && ref.watch(selectedRowProvider) != null),
       onCloseDetail: () {
         if (ref.read(composeProvider) != null) {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:window_manager/window_manager.dart';
+import '../widgets/app_icon.dart';
 
 /// True in the running app on Windows, where the system title bar and frame
 /// are gone and [WindowFrame] stands in for them. Tests leave it off.
@@ -200,7 +201,7 @@ class _CaptionButtonState extends State<_CaptionButton> {
             height: windowBarHeight,
             decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(6)),
             alignment: Alignment.center,
-            child: Icon(widget.icon, size: 15, color: foreground),
+            child: AppIcon(widget.icon, size: 15, color: foreground),
           ),
         ),
       ),

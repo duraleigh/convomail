@@ -6,6 +6,7 @@ import '../../app/mail_state.dart';
 import '../../store/database.dart';
 import '../../store/done_queries.dart';
 import '../../store/mail_queries.dart';
+import '../theme/phone_theme.dart';
 import '../widgets/empty_state.dart';
 import 'chats/later_dialogs.dart' show describeSnooze;
 import 'mail/mail_widgets.dart';
@@ -46,11 +47,11 @@ class FocusScreen extends ConsumerWidget {
     }
 
     if (!shown && items.isEmpty && later.isEmpty) {
-      return const Column(
+      return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MailListHeader(title: 'Focus', subtitle: 'The emails that need you.'),
-          Expanded(
+          MailListHeader(title: 'Focus', subtitle: PhoneLook.of(context) != null ? '' : 'The emails that need you.'),
+          const Expanded(
             child: EmptyState(
               key: ValueKey('focus-empty'),
               icon: Icons.adjust_rounded,
@@ -119,7 +120,7 @@ class FocusScreen extends ConsumerWidget {
             onDone: () => deal(i, done: true),
             onLater: () => putOffFocusMail(context, ref, i),
             onIgnore: () => deal(i, done: false),
-            child: MailRowTile(item: i, focus: true, selected: i.id == openId, onTap: () => tap(i), onMenu: (at) => showMailMenu(context, ref, i, at)),
+            child: MailRowTile(first: identical(i, g.items.first), last: identical(i, g.items.last), item: i, focus: true, selected: i.id == openId, onTap: () => tap(i), onMenu: (at) => showMailMenu(context, ref, i, at)),
           ),
       ],
       // Put off until a time: out of the way, but findable, and each one
@@ -128,6 +129,8 @@ class FocusScreen extends ConsumerWidget {
         MailGroupLabel(label: 'Later', count: later.length),
         for (final i in later)
           MailRowTile(
+            first: identical(i, later.first),
+            last: identical(i, later.last),
             item: i,
             focus: true,
             faded: true,
@@ -139,7 +142,7 @@ class FocusScreen extends ConsumerWidget {
       ],
       if (done.isNotEmpty) ...[
         MailGroupLabel(label: 'Done today', count: done.length),
-        for (final i in done) MailRowTile(item: i, focus: true, faded: true, selected: i.id == openId, onTap: () => tap(i), onMenu: (at) => showMailMenu(context, ref, i, at)),
+        for (final i in done) MailRowTile(first: identical(i, done.first), last: identical(i, done.last), item: i, focus: true, faded: true, selected: i.id == openId, onTap: () => tap(i), onMenu: (at) => showMailMenu(context, ref, i, at)),
       ],
     ];
 
@@ -151,12 +154,14 @@ class FocusScreen extends ConsumerWidget {
         children: [
           MailListHeader(
             title: 'Focus',
-            subtitle: items.isEmpty ? 'Nothing needs you. Everything else is in Chats, Feed or Noise.' : '${items.length} email${items.length == 1 ? '' : 's'} need${items.length == 1 ? 's' : ''} you. Everything else is in Chats, Feed or Noise.',
+            subtitle: PhoneLook.of(context) != null
+                ? (items.isEmpty ? '' : '${items.length} email${items.length == 1 ? '' : 's'} need${items.length == 1 ? 's' : ''} you')
+                : items.isEmpty ? 'Nothing needs you. Everything else is in Chats, Feed or Noise.' : '${items.length} email${items.length == 1 ? '' : 's'} need${items.length == 1 ? 's' : ''} you. Everything else is in Chats, Feed or Noise.',
           ),
           Expanded(
             child: entries.isEmpty
                 ? const EmptyState(key: ValueKey('focus-clear'), icon: Icons.check_circle_outline_rounded, title: 'All clear', message: 'The assistant has read your mail and found nothing that needs you.')
-                : ListView(key: const PageStorageKey('focus-list'), padding: const EdgeInsets.only(bottom: 16), children: entries),
+                : ListView(key: const PageStorageKey('focus-list'), padding: const EdgeInsets.only(bottom: 96), children: entries),
           ),
         ],
       ),

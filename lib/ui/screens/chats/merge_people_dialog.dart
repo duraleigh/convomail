@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../widgets/app_icon.dart';
 
 /// One person offered for merging.
 class MergeCandidate {
@@ -100,7 +101,7 @@ class _MergePickerDialogState extends State<_MergePickerDialog> {
             TextField(
               key: const ValueKey('merge-picker-search'),
               autofocus: true,
-              decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'Name or address'),
+              decoration: const InputDecoration(prefixIcon: AppIcon(Icons.search_rounded), hintText: 'Name or address'),
               onChanged: (v) => setState(() => _query = v),
             ),
             const SizedBox(height: 8),

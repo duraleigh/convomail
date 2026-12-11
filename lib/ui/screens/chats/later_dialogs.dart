@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/time_format.dart';
 import '../../../store/database.dart';
 import '../../../store/planner_queries.dart';
+import '../../widgets/app_icon.dart';
 
 /// Sentinel returned by [showSnoozePicker] for "bring it back now".
 abstract final class SnoozeChoice {
@@ -42,7 +43,7 @@ Future<DateTime?> showSnoozePicker(BuildContext context, {DateTime? currentlySno
           SimpleDialogOption(
             key: ValueKey('snooze-${o.$1}'),
             onPressed: () => Navigator.pop(ctx, o.$3),
-            child: Row(children: [Icon(o.$2, size: 20), const SizedBox(width: 12), Expanded(child: Text(o.$1)), Text(describeSnooze(o.$3), style: Theme.of(ctx).textTheme.bodySmall)]),
+            child: Row(children: [AppIcon(o.$2, size: 20), const SizedBox(width: 12), Expanded(child: Text(o.$1)), Text(describeSnooze(o.$3), style: Theme.of(ctx).textTheme.bodySmall)]),
           ),
         SimpleDialogOption(
           key: const ValueKey('snooze-pick'),
@@ -50,13 +51,13 @@ Future<DateTime?> showSnoozePicker(BuildContext context, {DateTime? currentlySno
             final picked = await pickDateTime(ctx, initial: now.add(const Duration(days: 1)));
             if (ctx.mounted) Navigator.pop(ctx, picked);
           },
-          child: const Row(children: [Icon(Icons.calendar_month_outlined, size: 20), SizedBox(width: 12), Expanded(child: Text('Pick a date and time…'))]),
+          child: const Row(children: [AppIcon(Icons.calendar_month_outlined, size: 20), SizedBox(width: 12), Expanded(child: Text('Pick a date and time…'))]),
         ),
         if (currentlySnoozedUntil != null)
           SimpleDialogOption(
             key: const ValueKey('snooze-clear'),
             onPressed: () => Navigator.pop(ctx, SnoozeChoice.unsnooze),
-            child: const Row(children: [Icon(Icons.undo_rounded, size: 20), SizedBox(width: 12), Expanded(child: Text('Bring it back now'))]),
+            child: const Row(children: [AppIcon(Icons.undo_rounded, size: 20), SizedBox(width: 12), Expanded(child: Text('Bring it back now'))]),
           ),
       ],
     ),

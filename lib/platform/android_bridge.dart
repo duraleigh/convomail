@@ -69,6 +69,14 @@ class AndroidBridge {
 
   Future<void> clearWaiting() => _channel.invokeMethod<void>('alertsClearWaiting');
 
+  /// The colors the phone made from its wallpaper, by Android's own names;
+  /// null on a phone too old to have them.
+  Future<Map<String, int>?> wallColors() async {
+    final m = await _channel.invokeMethod<Map<Object?, Object?>>('wallColors');
+    if (m == null) return null;
+    return {for (final e in m.entries) if (e.key is String && e.value is int) e.key as String: e.value as int};
+  }
+
   /// Plays the short "sent" sound.
   Future<void> playSent() => _channel.invokeMethod<void>('playSent');
 

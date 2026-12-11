@@ -9,9 +9,12 @@ import '../../app/shortcuts.dart';
 import '../../app/time_format.dart';
 import '../../store/database.dart';
 import '../../store/helper_queries.dart';
+import '../phone/phone_parts.dart';
 import '../shell/compact_shell.dart';
 import '../shell/split_pane.dart';
+import '../theme/phone_theme.dart';
 import '../theme/tokens.dart';
+import '../widgets/app_icon.dart';
 import '../widgets/connected_button_group.dart';
 import '../widgets/grouped_list.dart';
 import 'chats/compose/compose_editor.dart';
@@ -24,6 +27,7 @@ import 'settings/devices_section.dart';
 import 'settings/feeds_section.dart';
 import 'settings/misc_sections.dart';
 import 'settings/people_groups_section.dart';
+import 'settings/set_parts.dart';
 
 /// Settings destination: section list on the left, detail on the right
 /// (spec 5.3). Accounts, Appearance and Keyboard are live; the rest fill in
@@ -38,6 +42,23 @@ class SettingsScreen extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     if (isCompactLayout(context, ref)) {
       final open = ref.watch(settingsDetailOpenProvider);
+      if (PhoneLook.of(context) != null) {
+        // Gmail's settings pages: a round back button, the page's name, and
+        // each choice in a rounded box.
+        return SplitPane(
+          compact: true,
+          detailOpen: open,
+          detailOwnsBar: true,
+          onCloseDetail: () => ref.read(settingsDetailOpenProvider.notifier).set(false),
+          left: const _PhoneList(),
+          right: Builder(
+            builder: (context) => PhonePage(
+              bar: PhoneAppBar(tonalBack: true, onBack: PhoneBack.of(context), backKey: phoneBackKey, title: section.label),
+              child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: _Detail(section)),
+            ),
+          ),
+        );
+      }
       return SplitPane(
         compact: true,
         detailOpen: open,
@@ -51,9 +72,9 @@ class SettingsScreen extends ConsumerWidget {
               if (settingsSectionOnPhone(s))
                 ListTile(
                   key: ValueKey('settings-row-${s.name}'),
-                  leading: Icon(s.icon),
+                  leading: AppIcon(s.icon),
                   title: Text(s.label),
-                  trailing: Icon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
+                  trailing: AppIcon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
                   onTap: () {
                     ref.read(settingsSectionProvider.notifier).select(s);
                     ref.read(settingsDetailOpenProvider.notifier).set(true);
@@ -88,7 +109,7 @@ class SettingsScreen extends ConsumerWidget {
                   children: [
                     for (final s in SettingsSection.values)
                       ListTile(
-                        leading: Icon(s.icon),
+                        leading: AppIcon(s.icon),
                         title: Text(s.label),
                         selected: s == section,
                         selectedTileColor: scheme.secondaryContainer,
@@ -114,6 +135,66 @@ class SettingsScreen extends ConsumerWidget {
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The phone's Settings list: the same parts, in the same order, under
+/// five labels.
+class _PhoneList extends ConsumerWidget {
+  const _PhoneList();
+
+  static const _groups = [
+    ('You', [SettingsSection.accounts, SettingsSection.devices, SettingsSection.assistant]),
+    ('Look and alerts', [SettingsSection.appearance, SettingsSection.notifications, SettingsSection.privacy]),
+    ('Sorting', [SettingsSection.peopleGroups, SettingsSection.feeds]),
+    ('Google', [SettingsSection.contacts, SettingsSection.calendar]),
+    ('This app', [SettingsSection.about]),
+  ];
+
+  static PhoneTone _tone(SettingsSection s) => switch (s) {
+        SettingsSection.accounts || SettingsSection.devices || SettingsSection.contacts => PhoneTone.blue,
+        SettingsSection.assistant || SettingsSection.notifications => PhoneTone.pink,
+        SettingsSection.appearance => PhoneTone.yellow,
+        SettingsSection.privacy || SettingsSection.calendar => PhoneTone.green,
+        SettingsSection.peopleGroups => PhoneTone.teal,
+        SettingsSection.feeds => PhoneTone.orange,
+        SettingsSection.about => PhoneTone.red,
+        _ => PhoneTone.plain,
+      };
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    return PhonePage(
+      bar: PhoneAppBar(tonalBack: true, onBack: () => goToPlace(ref, PhonePlace.today), backKey: const ValueKey('settings-back'), title: 'Settings'),
+      child: ListView(
+        key: const PageStorageKey('settings-list'),
+        padding: const EdgeInsets.only(bottom: 24),
+        children: [
+          for (final (name, parts) in _groups) ...[
+            PhoneLabel(name, textKey: ValueKey('settings-label-$name')),
+            for (final s in parts)
+              if (settingsSectionOnPhone(s))
+                PhoneSegItem(
+                  first: s == parts.first,
+                  last: s == parts.last,
+                  big: 20,
+                  side: 12,
+                  child: PhoneItem(
+                    tapKey: ValueKey('settings-row-${s.name}'),
+                    leading: PhoneCircleIcon(s.icon, tone: _tone(s)),
+                    title: s.label,
+                    trailing: AppIcon(Icons.chevron_right_rounded, color: scheme.onSurfaceVariant),
+                    onTap: () {
+                      ref.read(settingsSectionProvider.notifier).select(s);
+                      ref.read(settingsDetailOpenProvider.notifier).set(true);
+                    },
+                  ),
+                ),
+          ],
         ],
       ),
     );
@@ -170,7 +251,7 @@ class _AppearanceDetail extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     return ListView(
       children: [
-        Text('Theme', style: text.labelSmall!.copyWith(letterSpacing: 1)),
+        const SetLabel('Theme'),
         const SizedBox(height: AppSpace.sm),
         SizedBox(
           width: 360,
@@ -184,8 +265,12 @@ class _AppearanceDetail extends ConsumerWidget {
             ],
           ),
         ),
+        if (PhoneLook.of(context) != null) ...[
+          const SizedBox(height: AppSpace.sm),
+          Text('“System” follows your phone. The colors come from your wallpaper.', style: text.bodySmall!.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+        ],
         const SizedBox(height: AppSpace.xl),
-        Text('Clock', style: text.labelSmall!.copyWith(letterSpacing: 1)),
+        const SetLabel('Clock'),
         const SizedBox(height: AppSpace.sm),
         SizedBox(
           width: 360,
@@ -222,14 +307,30 @@ class _PrivacyDetail extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
 
-    Widget stat(String value, String label, IconData icon) => Expanded(
+    final phone = PhoneLook.of(context) != null;
+    Widget stat(String value, String label, IconData icon) => phone
+        ? Expanded(
+            child: Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: scheme.brightness == Brightness.dark ? scheme.surfaceContainerHigh : scheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(16)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(value, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w500, color: scheme.onSurface, fontFeatures: const [FontFeature.tabularFigures()])),
+                  const SizedBox(height: 4),
+                  Text(label, style: TextStyle(fontSize: 12, height: 1.3, color: scheme.onSurfaceVariant)),
+                ],
+              ),
+            ),
+          )
+        : Expanded(
           child: Container(
             padding: const EdgeInsets.all(AppSpace.lg),
             decoration: BoxDecoration(color: scheme.tertiaryContainer, borderRadius: BorderRadius.circular(AppShapes.lg)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(icon, color: scheme.onTertiaryContainer),
+                AppIcon(icon, color: scheme.onTertiaryContainer),
                 const SizedBox(height: AppSpace.sm),
                 Text(value, style: text.headlineMedium!.copyWith(color: scheme.onTertiaryContainer)),
                 Text(label, style: text.bodySmall!.copyWith(color: scheme.onTertiaryContainer)),
@@ -243,7 +344,7 @@ class _PrivacyDetail extends ConsumerWidget {
         GroupedList(
           children: [
             SwitchListTile(
-              secondary: Icon(Icons.shield_outlined, color: scheme.primary),
+              secondary: const SetIcon(Icons.shield_outlined, primary: true),
               title: const Text('Block remote images in Feed and Noise'),
               subtitle: const Text('Pictures and tracking pixels in newsletters and receipts are not loaded until you choose to. Mail from people always shows its pictures.'),
               value: settings.blockRemoteImages,
@@ -252,25 +353,28 @@ class _PrivacyDetail extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: AppSpace.xl),
-        Text('This week', style: text.labelSmall!.copyWith(letterSpacing: 1)),
+        const SetLabel('This week'),
         const SizedBox(height: AppSpace.sm),
-        Row(
+        IntrinsicHeight(
+          child: Row(
+          crossAxisAlignment: phone ? CrossAxisAlignment.stretch : CrossAxisAlignment.center,
           children: [
             stat('${stats?.trackersBlockedThisWeek ?? 0}', 'trackers blocked this week', Icons.gps_off_rounded),
-            const SizedBox(width: AppSpace.md),
+            SizedBox(width: phone ? 8 : AppSpace.md),
             stat('${stats?.sendersWhoKnowYouRead ?? 0}', 'senders that know you read their mail', Icons.visibility_outlined),
-            const SizedBox(width: AppSpace.md),
+            SizedBox(width: phone ? 8 : AppSpace.md),
             stat('${stats?.imagesBlockedTotal ?? 0}', 'remote references blocked in total', Icons.image_not_supported_outlined),
           ],
+        ),
         ),
         const SizedBox(height: AppSpace.xl),
         GroupedList(
           children: [
             ListTile(
-              leading: Icon(Icons.bug_report_outlined, color: scheme.primary),
-              title: const Text('Diagnostics stay on this PC'),
+              leading: const SetIcon(Icons.bug_report_outlined, primary: true),
+              title: Text('Diagnostics stay on this ${deviceWord()}'),
               subtitle: const Text('Crash and error logs are written to a local logs folder for seven days and never sent anywhere. Manage them under About & updates.'),
-              trailing: const Icon(Icons.chevron_right_rounded),
+              trailing: const AppIcon(Icons.chevron_right_rounded),
               onTap: () => ref.read(settingsSectionProvider.notifier).select(SettingsSection.about),
             ),
           ],
@@ -278,9 +382,9 @@ class _PrivacyDetail extends ConsumerWidget {
         const SizedBox(height: AppSpace.xl),
         Align(
           alignment: Alignment.centerLeft,
-          child: TextButton.icon(
+          child: (phone ? OutlinedButton.icon : TextButton.icon)(
             onPressed: () => ref.read(databaseProvider).resetPrivacyStats(),
-            icon: const Icon(Icons.restart_alt_rounded),
+            icon: const AppIcon(Icons.restart_alt_rounded),
             label: const Text('Reset statistics'),
           ),
         ),
