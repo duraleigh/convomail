@@ -278,6 +278,7 @@ void main() {
     testWidgets('phone: Settings, devices', (tester) async => page(tester, 'phone-set-devices', Destination.settings, then: (_) => tap(tester, find.byKey(const ValueKey('settings-row-devices')))));
     testWidgets('phone: Settings, assistant', (tester) async => page(tester, 'phone-set-assistant', Destination.settings, then: (_) => tap(tester, find.byKey(const ValueKey('settings-row-assistant')))));
     testWidgets('phone: Settings, appearance', (tester) async => page(tester, 'phone-set-appearance', Destination.settings, then: (_) => tap(tester, find.byKey(const ValueKey('settings-row-appearance')))));
+    testWidgets('phone: Settings, todayPage', (tester) async => page(tester, 'phone-set-todayPage', Destination.settings, then: (_) => tap(tester, find.byKey(const ValueKey('settings-row-todayPage')))));
     testWidgets('phone: Settings, notifications', (tester) async => page(tester, 'phone-set-notifications', Destination.settings, then: (_) => tap(tester, find.byKey(const ValueKey('settings-row-notifications')))));
     testWidgets('phone: Settings, privacy', (tester) async => page(tester, 'phone-set-privacy', Destination.settings, then: (_) => tap(tester, find.byKey(const ValueKey('settings-row-privacy')))));
     testWidgets('phone: Settings, peopleGroups', (tester) async => page(tester, 'phone-set-peopleGroups', Destination.settings, then: (_) => tap(tester, find.byKey(const ValueKey('settings-row-peopleGroups')))));
