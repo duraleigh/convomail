@@ -1,3 +1,4 @@
+import 'package:convomail/app/alert_kinds.dart';
 import 'package:convomail/app/destinations.dart';
 import 'package:convomail/app/settings.dart';
 import 'package:convomail/app/settings_navigation.dart';
@@ -239,7 +240,52 @@ void main() {
       container.read(settingsSectionProvider.notifier).select(SettingsSection.notifications);
       container.read(destinationProvider.notifier).select(Destination.settings);
       await tester.pumpAndSettle();
+
+      // One switch for each kind of alert; Deliveries, Travel and FYI start off.
+      for (final kind in AlertKind.values) {
+        expect(tester.widget<SwitchListTile>(find.byKey(ValueKey('alert-on-${kind.id}'))).value, kind.onAtFirst, reason: kind.title);
+      }
+      expect(find.byKey(const ValueKey('alert-how-needs')), findsOneWidget);
+      expect(find.byKey(const ValueKey('alert-how-delivery')), findsNothing, reason: 'a kind that is off has nothing to choose');
+      // Deliveries on, and made silent: kept.
+      await tester.ensureVisible(find.byKey(const ValueKey('alert-on-delivery')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('alert-on-delivery')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('alert-mode-delivery')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('alert-sound-delivery')), findsOneWidget, reason: 'with a sound: which sound');
+      await tester.tap(find.byKey(const ValueKey('alert-mode-delivery')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Silent').last);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('alert-sound-delivery')), findsNothing, reason: 'silent has no sound to pick');
+      var choices = (await tester.runAsync(() => db.alertChoices()))!;
+      expect(choices.of(AlertKind.delivery).on, isTrue);
+      expect(choices.of(AlertKind.delivery).mode, AlertMode.silent);
+      // Needs you with one of Windows' own sounds.
+      await tester.ensureVisible(find.byKey(const ValueKey('alert-sound-needs')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('alert-sound-needs')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reminder').last);
+      await tester.pumpAndSettle();
+      choices = (await tester.runAsync(() => db.alertChoices()))!;
+      expect(choices.of(AlertKind.needs).sound, 'win:Reminder');
+      expect(find.text('Reminder'), findsOneWidget, reason: 'the button names the sound');
+      // Good to know off.
+      await tester.ensureVisible(find.byKey(const ValueKey('alert-on-know')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('alert-on-know')));
+      await tester.pumpAndSettle();
+      expect((await tester.runAsync(() => db.alertChoices()))!.of(AlertKind.know).on, isFalse);
+      expect(tester.takeException(), isNull);
+
+      await tester.ensureVisible(find.byKey(const ValueKey('badge-include-feeds')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('badge-include-feeds')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(ValueKey('notify-account-${account.id}')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(ValueKey('notify-account-${account.id}')));
       await tester.pumpAndSettle();

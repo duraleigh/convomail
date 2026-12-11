@@ -53,7 +53,7 @@ final class Day
     private const KEPT = 8;
 
     public const INSTRUCTIONS = <<<'TXT'
-        You write the one sentence at the top of a person's page in their email app. Below it the page lists the emails that need them; under "Good to know" what came today that matters to them though nothing is asked; and their travel, bookings and deliveries. You are given those lines.
+        You write the one sentence at the top of a person's page in their email app. Below it the page lists the emails that need them; under "Good to know" what came today from the people who write to them, and what else came that matters to them though nothing is asked; and their travel, bookings and deliveries. You are given those lines.
 
         Write ONE sentence of at most 220 characters that tells them what their day looks like. Lead with what is most pressing: a flight or train that is cancelled or delayed, something overdue, or something needed by a time today. Then what else stands out: a trip that leaves within two days, a booking that starts within a day, something that needs them, a delivery. Mention at most three things; if more need them, say how many more. Name people by first name, and companies by name. Write to them as "you". Plain words, no greeting, no advice, no exclamation mark. When something has waited more than a week you may say so. When nothing needs them, say that nothing needs their attention right now, in those or similar words. Never say that nothing needs them "today", "this morning" or "this afternoon": that can change at any moment, and the sentence must not promise the rest of the day. Then mention what else is worth knowing if there is anything.
 
@@ -94,12 +94,18 @@ final class Day
         $midnight = intdiv($now + $zone * 60, 86400) * 86400 - $zone * 60;
         $feed = [];
         $feedMail = [];
+        $needsMail = [];
+        foreach ($needs as $n) {
+            $needsMail[(string) $n['message_id']] = true;
+        }
         // Today's "Good to know", newest first: exactly what the page lists
-        // under that name (what is done is left out there, and here).
+        // under that name (what is done is left out there, and here). It is
+        // every email from a real person, and whatever else the assistant
+        // says is worth knowing; never one that needs the owner.
         foreach ($this->store->db->all("SELECT e.id, e.message_id, e.from_name, e.from_addr, e.at, r.line, r.thing FROM {readings} r JOIN {emails} e ON e.id = r.email_id
-            WHERE r.know = 1 AND r.focus = 0 AND e.is_from_me = 0 AND e.inbox = 1 AND e.gone = 0 AND e.pile <> 'noise' AND e.at >= ? AND r.line <> ''
+            WHERE (r.know = 1 OR e.cls = 'people') AND r.focus = 0 AND e.is_from_me = 0 AND e.inbox = 1 AND e.gone = 0 AND e.pile <> 'noise' AND e.at >= ? AND r.line <> ''
             ORDER BY e.at DESC LIMIT " . (self::MAX_FEED * 2), [$midnight]) as $r) {
-            if (count($feed) >= self::MAX_FEED || $this->store->item('done', (string) $r['message_id']) !== null) {
+            if (count($feed) >= self::MAX_FEED || isset($needsMail[(string) $r['message_id']]) || $this->store->item('done', (string) $r['message_id']) !== null) {
                 continue;
             }
             // Put off until later, or turned down: not on the page now.
@@ -146,7 +152,7 @@ final class Day
     }
 
     /** "Mon Nov 16, 19:57" from a local time as kept ("2026-11-16T19:57"); a day alone when no time is known. */
-    private static function at(string $local): string
+    public static function at(string $local): string
     {
         if (preg_match('~^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?~', $local, $m) !== 1) {
             return '';

@@ -28,6 +28,7 @@ class PrecisApp : Application() {
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
     private var askResult: MethodChannel.Result? = null
+    private var soundResult: MethodChannel.Result? = null
 
     /** The email whose alert was tapped, until the app asks for it. */
     private var opened: String? = null
@@ -37,7 +38,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        opened = intent?.getStringExtra("mid")?.takeIf { it.isNotEmpty() }
+        opened = target(intent)
         if (intent?.getBooleanExtra(Shared.EXTRA, false) == true) shared = Shared.take() ?: shared
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "precis/android").also { it.setMethodCallHandler(::handle) }
     }
@@ -59,10 +60,14 @@ class MainActivity : FlutterActivity() {
             })
             return
         }
-        val mid = intent.getStringExtra("mid")?.takeIf { it.isNotEmpty() } ?: return
+        val mid = target(intent) ?: return
         opened = mid
         channel?.invokeMethod("opened", mid)
     }
+
+    /** What a tapped alert opens: an email by its Message-ID, or a page ("page:today" is the Précis page). */
+    private fun target(intent: Intent?): String? =
+        intent?.getStringExtra("page")?.takeIf { it.isNotEmpty() }?.let { "page:$it" } ?: intent?.getStringExtra("mid")?.takeIf { it.isNotEmpty() }
 
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
         val app = applicationContext
@@ -95,6 +100,11 @@ class MainActivity : FlutterActivity() {
                     Alerts.setClock24(app, call.argument<Boolean>("h24") ?: false)
                     result.success(null)
                 }
+                "alertsKinds" -> {
+                    Alerts.setKinds(app, call.argument<String>("kinds") ?: "{}")
+                    result.success(null)
+                }
+                "alertsPickSound" -> pickSound(call.argument<String>("current") ?: "", result)
                 "alertsWaiting" -> result.success(Alerts.waiting(app))
                 "alertsClearWaiting" -> {
                     Alerts.clearWaiting(app)
@@ -151,6 +161,53 @@ class MainActivity : FlutterActivity() {
         } catch (e: Exception) {
             result.error("precis", e.message, null)
         }
+    }
+
+    /** The phone's own list of alert sounds, to pick one for a kind of alert. */
+    private fun pickSound(current: String, result: MethodChannel.Result) {
+        soundResult?.success(null)
+        soundResult = result
+        val usual = android.provider.Settings.System.DEFAULT_NOTIFICATION_URI
+        val pick = Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+            putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE, android.media.RingtoneManager.TYPE_NOTIFICATION)
+            putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TITLE, "Alert sound")
+            putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+            putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+            putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI, usual)
+            putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, if (current.isEmpty()) usual else android.net.Uri.parse(current))
+        }
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(pick, 4712)
+        } catch (e: Exception) {
+            soundResult = null
+            result.success(null)
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 4712) return
+        val result = soundResult ?: return
+        soundResult = null
+        if (resultCode != android.app.Activity.RESULT_OK) {
+            result.success(null)
+            return
+        }
+        @Suppress("DEPRECATION")
+        val uri: android.net.Uri? = data?.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+        if (uri == null || uri == android.provider.Settings.System.DEFAULT_NOTIFICATION_URI) {
+            // The phone's usual sound.
+            result.success(mapOf("sound" to "", "name" to ""))
+            return
+        }
+        val name = try {
+            android.media.RingtoneManager.getRingtone(this, uri)?.getTitle(this) ?: ""
+        } catch (e: Exception) {
+            ""
+        }
+        result.success(mapOf("sound" to uri.toString(), "name" to name))
     }
 
     /** Android 13 and later ask the owner before an app may show alerts. */

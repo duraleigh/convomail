@@ -115,6 +115,32 @@ final class Devices
         $this->store->set('push.kinds.' . $id, $shows ? '1' : null);
     }
 
+    /**
+     * Which kinds of alert this phone wants, as its owner set them there:
+     * Needs you, Good to know, OTP, Deliveries, Travel, FYI. Only those
+     * names are kept, each as yes or no.
+     *
+     * @param array<mixed> $on
+     */
+    public function setKindsOn(int $id, array $on): void
+    {
+        $kept = [];
+        foreach (Alerts::KINDS as $kind) {
+            if (is_bool($on[$kind] ?? null)) {
+                $kept[$kind] = $on[$kind];
+            }
+        }
+        $this->store->set('push.on.' . $id, $kept === [] ? null : Store::json($kept));
+    }
+
+    /** @return ?array<string, bool> what [setKindsOn] kept; null when the phone never said */
+    public function kindsOn(int $id): ?array
+    {
+        $raw = $this->store->get('push.on.' . $id);
+        $map = $raw === null ? null : Store::decode($raw);
+        return is_array($map) ? $map : null;
+    }
+
     public function showsCodes(int $id): bool
     {
         return $this->store->get('push.codes.' . $id) === '1';

@@ -35,6 +35,7 @@ class NotificationsDetail extends ConsumerWidget {
     final pc = !Platform.isAndroid;
     return ListView(
       children: [
+        const AlertKindsSettings(),
         const AlertsSettings(),
         const SentSoundSetting(),
         const SizedBox(height: AppSpace.xl),
@@ -44,8 +45,8 @@ class NotificationsDetail extends ConsumerWidget {
             SwitchListTile(
               key: const ValueKey('notifications-enabled'),
               secondary: const SetIcon(Icons.notifications_active_outlined, primary: true),
-              title: const Text('Notify me about new mail'),
-              subtitle: const Text('Windows alerts for messages from people.'),
+              title: const Text('Alerts on this PC'),
+              subtitle: const Text('Off: this PC shows no alerts at all, whatever is switched on above.'),
               value: settings.notificationsEnabled,
               onChanged: n.setNotificationsEnabled,
             ),

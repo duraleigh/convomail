@@ -126,6 +126,11 @@ class MailItem {
   /// and the user has not answered it or said otherwise.
   bool get needsYou => !dismissed && doneAt == null && (focusFix == 'yes' || (focusFix != 'no' && reading != null && reading!.focus && !reading!.answered && (person || pile != FeedsPile.noise)));
 
+  /// Whether this email belongs under "Good to know" when it does not need
+  /// the user: it is from a real person, or the assistant says it is worth
+  /// knowing.
+  bool get goodToKnow => person || (reading?.know ?? false);
+
   /// Whether the user has put this email off and its time has not come yet.
   bool putOffAt(DateTime now) => laterUntil != null && laterUntil!.isAfter(now);
 
@@ -258,15 +263,15 @@ extension MailQueries on AppDatabase {
               if (i.inFocus) i,
           ]);
 
-  /// "Good to know" on Today: emails since [since] that the assistant says
-  /// matter to the user though nothing is asked (an answer they were
-  /// waiting for, a delivery that arrived, a notice about their accounts).
-  /// Not what needs them, not Noise, not what is done. Newest first; of
-  /// several from one sender about the same thing, only the newest (a
-  /// delivery that has arrived replaces "out for delivery").
+  /// "Good to know" on Today: every email since [since] from a real person,
+  /// and what the assistant says matters to the user though nothing is
+  /// asked (a delivery that arrived, a notice about their accounts). Not
+  /// what needs them, not Noise, not what is done. Newest first; of several
+  /// about the same thing from a sender that is not a person, only the
+  /// newest (a delivery that has arrived replaces "out for delivery").
   Stream<List<MailItem>> watchGoodToKnow({int? accountId, required DateTime since}) => _watchMail(
         // One put off until later comes back when its time is up, whatever day it came.
-        'AND r.message_id IS NOT NULL AND (COALESCE(m.date, m.internal_date) >= ? OR m.later_until IS NOT NULL)',
+        "AND (r.message_id IS NOT NULL OR m.classification <> 'feeds') AND (COALESCE(m.date, m.internal_date) >= ? OR m.later_until IS NOT NULL)",
         [Variable.withInt(since.millisecondsSinceEpoch ~/ 1000)],
         accountId: accountId,
         limit: 80,
@@ -276,21 +281,31 @@ extension MailQueries on AppDatabase {
         final out = <MailItem>[];
         for (final i in items) {
           final r = i.reading;
-          if (r == null) continue;
+          if (r == null && !i.person) continue;
           // The newest word on a thing stands for it, shown or not: taking
           // it off the card never brings an older one back in its place.
-          final newest = seen.add(r.thing.isEmpty ? 'id:${i.id}' : '${i.senderKey}|${r.thing.toLowerCase()}');
-          if (newest && r.know && i.doneAt == null && !i.dismissed && !i.needsYou && !i.putOffAt(now) && (i.person || i.pile != FeedsPile.noise)) out.add(i);
+          // Every email from a person stands for itself.
+          final thing = i.person ? '' : r!.thing;
+          final newest = seen.add(thing.isEmpty ? 'id:${i.id}' : '${i.senderKey}|${thing.toLowerCase()}');
+          if (newest && i.goodToKnow && i.doneAt == null && !i.dismissed && !i.needsYou && !i.putOffAt(now) && (i.person || i.pile != FeedsPile.noise)) out.add(i);
         }
         return out;
       });
+
+  /// Every email that came after [since] and could be "Good to know": the
+  /// hourly alert counts the ones still unopened.
+  Future<List<MailItem>> goodToKnowSince(DateTime since) => _watchMail(
+        "AND (r.message_id IS NOT NULL OR m.classification <> 'feeds') AND COALESCE(m.date, m.internal_date) > ?",
+        [Variable.withInt(since.millisecondsSinceEpoch ~/ 1000)],
+        limit: 300,
+      ).first;
 
   /// Focus emails the user put off until later, soonest back first.
   Stream<List<MailItem>> watchFocusLater({int? accountId}) => _watchMail('AND m.later_until IS NOT NULL AND m.done_at IS NULL', const [], accountId: accountId, limit: 200).map((items) {
         final now = DateTime.now();
         return [
           for (final i in items)
-            if (!i.dismissed && (i.needsYou || (i.reading?.know ?? false)) && i.putOffAt(now)) i,
+            if (!i.dismissed && (i.needsYou || i.goodToKnow) && i.putOffAt(now)) i,
         ]..sort((a, b) => a.laterUntil!.compareTo(b.laterUntil!));
       });
 

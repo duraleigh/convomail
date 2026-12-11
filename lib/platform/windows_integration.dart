@@ -2,17 +2,31 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:launch_at_startup/launch_at_startup.dart';
 import 'package:local_notifier/local_notifier.dart';
 import 'package:path/path.dart' as p;
 import 'package:tray_manager/legacy.dart';
+import 'package:win32/win32.dart';
 import 'package:win32_registry/win32_registry.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:windows_taskbar/windows_taskbar.dart';
 
+import '../app/alert_kinds.dart';
 import '../sync/notification_center.dart';
+
+/// Plays a .wav file once, without waiting for it. False when Windows
+/// could not play it.
+bool playSoundFile(String path) {
+  if (!Platform.isWindows || !File(path).existsSync()) return false;
+  try {
+    return using((arena) => PlaySound(path.toNativeUtf16(allocator: arena), 0, SND_FILENAME | SND_ASYNC | SND_NODEFAULT)) != 0;
+  } catch (_) {
+    return false;
+  }
+}
 
 /// Windows toasts through local_notifier (spec 4.17). Clicking a toast
 /// reports through [notificationClickProvider]; the shell opens the row.
@@ -31,9 +45,21 @@ class WindowsNotificationSink implements NotificationSink {
   Future<void> show(OutgoingNotification n) async {
     try {
       await _ensure();
-      final toast = LocalNotification(identifier: n.id, title: n.title, body: n.body);
+      // A sound file of the user's own is played by Précis itself, beside a
+      // silent toast: Windows only lets a toast carry its own sounds.
+      final windowsSound = n.sound.startsWith('win:') ? n.sound.substring(4) : '';
+      final file = n.mode == AlertMode.sound && n.sound.isNotEmpty && windowsSound.isEmpty ? n.sound : '';
+      final toast = LocalNotification(
+        identifier: n.id,
+        title: n.title,
+        body: n.body,
+        silent: n.mode != AlertMode.sound || file.isNotEmpty,
+        suppressPopup: n.mode == AlertMode.min,
+        sound: n.mode == AlertMode.sound && windowsSound.isNotEmpty ? 'ms-winsoundevent:Notification.$windowsSound' : null,
+      );
       toast.onClick = () => _ref.read(notificationClickProvider.notifier).clicked(n);
       await toast.show();
+      if (file.isNotEmpty) playSoundFile(file);
     } catch (e) {
       debugPrint('toast failed: $e');
     }

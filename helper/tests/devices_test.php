@@ -57,6 +57,25 @@ $ringing = static function (?string $due = null) use ($serviceAccount): array {
     return [$w, $alerts, $mid];
 };
 
+/** Lets time pass until [$hour]:00 (and a few seconds) by the owner's clock, which is five hours behind. */
+$until = static function (World $w, int $hour): void {
+    $inDay = ((($w->clock->now - 300 * 60) % 86400) + 86400) % 86400;
+    $wait = ($hour * 3600 + 5 - $inDay + 86400) % 86400;
+    $w->later($wait === 0 ? 86400 : $wait);
+};
+
+/** Puts an email with words in the mailbox, files it and has it read. Returns [Gmail id, Message-ID]. */
+$mail = static function (World $w, string $from, string $subject, string $words, array $more = []): array {
+    static $n = 0;
+    $mid = '<m' . (++$n) . '@test>';
+    $id = $w->fake->add(['From' => $from, 'To' => 'me@example.com', 'Subject' => $subject, 'Message-ID' => $mid] + $more, ['INBOX', 'UNREAD']);
+    $w->fake->setBody($id, $words);
+    $w->reader->poll($w->account);
+    $w->readings->plan();
+    $w->readings->work();
+    return [$id, $mid];
+};
+
 return [
     'Google is asked for mail in full, calendar and contacts; an older sign-in that only reads is told apart' => function (): void {
         $w = new World(false);
@@ -214,7 +233,9 @@ return [
 
         // An email that came with no name at all, only an address: the name given still shows.
         $w->later(30);
-        $w->claude->answer = static fn (): array => ['line' => 'Carrie sent the three invoices.', 'needs_owner' => false, 'ask' => '', 'due' => '', 'place' => 'none', 'know' => false, 'reasons' => ['Nothing is asked of you.']];
+        $w->claude->answer = static fn (string $email): array => str_contains($email, 'three invoices')
+            ? ['line' => 'Carrie sent the three invoices to pay.', 'needs_owner' => true, 'ask' => 'Pay the three invoices.', 'due' => '', 'place' => 'none', 'know' => false, 'reasons' => ['It asks you to pay.']]
+            : ['line' => 'Dana will see you Friday.', 'needs_owner' => false, 'ask' => '', 'due' => '', 'place' => 'none', 'know' => false, 'reasons' => ['Nothing is asked of you.']];
         $w->arrive(['From' => 'me@example.com', 'To' => 'carrie@old.example', 'Subject' => 'Hi'], ['SENT'], '', $w->clock->now - 3600);
         $w->store->db->run('UPDATE {emails} SET read_state = ? WHERE is_from_me = 1', [Readings::SKIPPED]);
         $named('carrie@old.example', 'Carrie Moran');
@@ -235,9 +256,10 @@ return [
         foreach ($w->fake->pushed as $p) {
             $who[$p['data']['t']][] = $p['data']['who'];
         }
-        sort($who['chat']);
-        same(['Carrie Moran', 'Dana Whitfield'], $who['chat']);
-        same(['My bank'], $who['code']);
+        // Carrie's email needs the owner and rings by the name given; Dana's
+        // does not, and a new email from a person no longer rings by itself.
+        ksort($who);
+        same(['code' => ['My bank'], 'focus' => ['Carrie Moran']], $who);
     },
 
     'an alert still out is drawn again, without a sound, when its chat is given a name; also one from before names were kept' => function () use ($ringing, $joined): void {
@@ -287,7 +309,7 @@ return [
         same(0, $alerts->sweep());
     },
 
-    'an email that needs you rings each phone once, saying who and what they ask' => function () use ($ringing, $joined): void {
+    'an email that needs you rings each phone once, at once, with who wrote and the sentence the assistant wrote about it' => function () use ($ringing, $joined): void {
         [$w, $alerts, $mid] = $ringing();
         $joined($w, 'android', 'phone-1');
         $joined($w, 'android', 'phone-2');
@@ -297,7 +319,8 @@ return [
         $d = $w->fake->pushed[0]['data'];
         same('focus', $d['t']);
         same('Renee Calloway', $d['who']);
-        same('Say yes or no to Charlotte.', $d['ask']);
+        same('Renee needs a yes or no.', $d['ask'], 'the assistant\'s sentence, not only what is asked');
+        check(!isset($d['by']) && !isset($d['page']));
         same($mid, $d['mid']);
         same('1', $d['n']);
         same('0', $d['quiet']);
@@ -345,44 +368,181 @@ return [
         same([], $w->fake->pushed);
     },
 
-    '"Good to know" and a new email from a person each ring as their own kind, once, only on a phone that has a channel for them, and never for mail that needs you' => function () use ($ringing, $joined): void {
+    '"Good to know" never rings by itself: at the top of an hour, 06:00 to 20:00, one alert says how many new unopened emails there are' => function () use ($ringing, $joined, $until, $mail): void {
         [$w, $alerts, $needs] = $ringing();
         $phone = $joined($w, 'android', 'phone-1');
-        // A phone still on the older app would show these as "Needs you": it is sent none.
+        // A phone still on the older app has no place for it: it is sent none.
         $joined($w, 'android', 'phone-old');
         (new Devices($w->store))->setShowsKinds($phone, true);
-        same(2, $alerts->sweep());
+        // An alert the older rules sent for one email, still on the phone: left where it is.
+        $w->store->db->upsert('alerts', ['k' => 'chat:<old@x>'], ['at' => $w->clock->now, 'cleared' => 0]);
+        same(2, $alerts->sweep(), 'what needs you rings both phones; nothing is counted on the first look, and nothing is taken off');
+        same(['focus', 'focus'], array_column(array_column($w->fake->pushed, 'data'), 't'));
         $w->fake->pushed = [];
         $w->later(30);
         $w->claude->answer = static fn (string $email): array => match (true) {
-            str_contains($email, 'Your order') => ['line' => 'Your hard case was delivered.', 'thing' => 'Hard case', 'needs_owner' => false, 'ask' => '', 'due' => '', 'place' => 'feed', 'know' => true, 'reasons' => ['It arrived.']],
-            str_contains($email, 'Lunch') => ['line' => 'Dana says Friday at 12:30 works.', 'thing' => 'Lunch', 'needs_owner' => false, 'ask' => '', 'due' => '', 'place' => 'none', 'know' => false, 'reasons' => ['Nothing is asked of you.']],
-            default => ['line' => 'A newsletter.', 'thing' => 'Newsletter', 'needs_owner' => false, 'ask' => '', 'due' => '', 'place' => 'feed', 'know' => false, 'reasons' => ['Nothing is asked of you.']],
+            str_contains($email, 'was delivered') => ['line' => 'Your hard case was delivered.', 'thing' => 'Hard case', 'needs_owner' => false, 'ask' => '', 'due' => '', 'place' => 'feed', 'know' => true, 'reasons' => ['It arrived.']],
+            str_contains($email, 'sign the contract') => ['line' => 'Renee needs the contract signed.', 'needs_owner' => true, 'ask' => 'Sign the contract.', 'due' => '', 'place' => 'none', 'reasons' => ['It asks you to sign.']],
+            str_contains($email, 'Today in touring') => ['line' => 'A newsletter.', 'thing' => 'Newsletter', 'needs_owner' => false, 'ask' => '', 'due' => '', 'place' => 'feed', 'know' => false, 'reasons' => ['Nothing is asked of you.']],
+            default => ['line' => 'Renee says Friday at 12:30 works.', 'thing' => 'Lunch', 'needs_owner' => false, 'ask' => '', 'due' => '', 'place' => 'none', 'know' => false, 'reasons' => ['Nothing is asked of you.']],
         };
-        $order = $w->arriveWith(['From' => 'Shop <orders@shop.example>', 'To' => 'me@example.com', 'Subject' => 'Your order', 'List-Unsubscribe' => '<mailto:u@shop.example>'], 'Your order was delivered.');
+        $shop = ['List-Unsubscribe' => '<mailto:u@shop.example>'];
+        // Not read yet: nothing rings, and nothing is counted before it is.
+        $w->arriveWith(['From' => 'Shop <orders@shop.example>', 'To' => 'me@example.com', 'Subject' => 'Your order'] + $shop, 'Your order was delivered.');
         $lunch = $w->arriveWith(['From' => 'Renee Calloway <renee@booking.example>', 'To' => 'me@example.com', 'Subject' => 'Lunch'], 'Friday at 12:30 works.');
         $w->arriveWith(['From' => 'Pollstar Daily <news@pollstar.example>', 'To' => 'me@example.com', 'Subject' => 'Daily', 'List-Unsubscribe' => '<mailto:u@pollstar.example>'], 'Today in touring.');
-        // Not read yet: nothing rings, so nothing can ring twice.
         $w->readings->plan();
         same(0, $alerts->sweep());
         $w->readings->work();
+        same(false, $w->reading($lunch)['know'], 'the assistant did not call the person\'s email worth knowing');
+        same(0, $alerts->sweep(), 'a new email from a person, and one worth knowing, do not ring when they come');
+        // One that needs the owner rings at once, by itself.
+        [, $contract] = $mail($w, 'Renee Calloway <renee@booking.example>', 'Contract', 'Please sign the contract.');
         same(2, $alerts->sweep());
-        $byKind = [];
-        foreach ($w->fake->pushed as $p) {
-            same('phone-1', $p['token']);
-            $byKind[$p['data']['t']] = $p['data'];
-        }
-        same(['chat', 'know'], (function (array $k): array { sort($k); return $k; })(array_keys($byKind)));
-        same([$order, 'Shop', 'Your hard case was delivered.'], [$byKind['know']['mid'], $byKind['know']['who'], $byKind['know']['ask']]);
-        same([$lunch, 'Renee Calloway', 'Dana says Friday at 12:30 works.'], [$byKind['chat']['mid'], $byKind['chat']['who'], $byKind['chat']['ask']]);
-        check(!in_array($needs, array_column(array_column($w->fake->pushed, 'data'), 'mid'), true), 'what needs you rang as "Needs you" and not again');
-        // The timer looks again: nothing more.
+        same(['focus', $contract, 'Renee needs the contract signed.'], [$w->fake->pushed[0]['data']['t'], $w->fake->pushed[0]['data']['mid'], $w->fake->pushed[0]['data']['ask']]);
+        $w->fake->pushed = [];
+
+        // The Lede's "Good to know" lists the person's email too, and never what needs the owner.
+        $feed = array_column((new \Precis\Day($w->store, $w->readings))->lines()['feed'], 'line');
+        sort($feed);
+        same(['Renee says Friday at 12:30 works.', 'Your hard case was delivered.'], $feed);
+
+        // 17:00 by the owner's clock: one alert, for the two. Not the newsletter, not what needs them.
+        $until($w, 17);
+        same(1, $alerts->sweep());
+        same('phone-1', $w->fake->pushed[0]['token']);
+        $d = $w->fake->pushed[0]['data'];
+        same(['know', 'Good To Know', 'You have 2 new emails', '2', 'today'], [$d['t'], $d['who'], $d['ask'], $d['x'], $d['page']]);
+        same((string) Alerts::number('know:hourly'), $d['id']);
+        same('2', $d['n'], 'the number on the icon is still how many need you');
+        check(!isset($d['mid']) && !str_contains(implode(' ', $d), 'Lunch') && !str_contains(implode(' ', $d), 'Friday'), 'it says how many, not what');
+        // The timer looks again in the same hour: nothing more.
         $w->later(60);
         same(0, $alerts->sweep());
-        // "Does not belong here" on a device: its alert comes off the phone.
-        $w->sync->push(99, [['kind' => 'msgfix', 'k' => $order, 'data' => ['know' => false]]]);
-        same(2, $alerts->sweep(), 'taken off every phone (one that never showed it loses nothing)');
-        same(['t' => 'clear', 'id' => $byKind['know']['id']], array_intersect_key($w->fake->pushed[2]['data'], ['t' => 1, 'id' => 1]));
+        // 18:00 with nothing new: no alert that hour.
+        $until($w, 18);
+        same(0, $alerts->sweep());
+
+        // Two more come; one is opened before the hour, on any device. One alert, for the one still unopened.
+        [$opened] = $mail($w, 'Renee Calloway <renee@booking.example>', 'Parking', 'Parking is behind the venue.');
+        $mail($w, 'Renee Calloway <renee@booking.example>', 'Load-in', 'Load-in is at four.');
+        same(0, $alerts->sweep());
+        $w->fake->relabel($opened, ['INBOX']);
+        $w->reader->poll($w->account);
+        $until($w, 19);
+        same(1, $alerts->sweep());
+        same(['You have 1 new email', '1', $d['id']], [$w->fake->pushed[1]['data']['ask'], $w->fake->pushed[1]['data']['x'], $w->fake->pushed[1]['data']['id']]);
+        // What was counted, opened or not, is never counted again.
+        $until($w, 20);
+        same(0, $alerts->sweep());
+
+        // Mail from after 20:00 waits: nothing at 21:00 or in the night, and 06:00 counts it.
+        $w->later(1800);
+        $mail($w, 'Renee Calloway <renee@booking.example>', 'Late', 'One more thing for tomorrow.');
+        $until($w, 21);
+        same(0, $alerts->sweep());
+        $until($w, 23);
+        same(0, $alerts->sweep());
+        $until($w, 5);
+        same(0, $alerts->sweep());
+        // One that the owner said does not belong, and one finished, are not counted.
+        [, $off] = $mail($w, 'Renee Calloway <renee@booking.example>', 'Night', 'A note in the night.');
+        [, $done] = $mail($w, 'Renee Calloway <renee@booking.example>', 'Night 2', 'Another note in the night.');
+        $w->sync->push(99, [['kind' => 'msgfix', 'k' => $off, 'data' => ['know' => false]], ['kind' => 'done', 'k' => $done, 'data' => ['at' => $w->clock->now]]]);
+        $until($w, 6);
+        same(1, $alerts->sweep());
+        same(['know', 'You have 1 new email'], [$w->fake->pushed[2]['data']['t'], $w->fake->pushed[2]['data']['ask']]);
+
+        // While Précis is open in front on a PC the phone stays silent, and does not ring for those later.
+        $mail($w, 'Renee Calloway <renee@booking.example>', 'Morning', 'Good morning.');
+        (new Devices($w->store))->inFront($joined($w, 'windows'));
+        $until($w, 7);
+        (new Devices($w->store))->inFront((int) $w->store->db->val("SELECT id FROM {devices} WHERE kind = 'windows'"));
+        same(0, $alerts->sweep());
+        $until($w, 8);
+        same(0, $alerts->sweep());
+
+        // A phone where the owner turned "Good to know" off gets none.
+        (new Devices($w->store))->setKindsOn($phone, ['know' => false]);
+        $mail($w, 'Renee Calloway <renee@booking.example>', 'Later', 'See you later.');
+        $until($w, 9);
+        same(0, $alerts->sweep());
+        // Through all of it nothing was sent to take an alert away, and nothing went to the older phone.
+        same(3, count($w->fake->pushed));
+        check(!in_array('clear', array_column(array_column($w->fake->pushed, 'data'), 't'), true));
+    },
+
+    'a new delivery and a new flight each ring once, only on a phone where that kind was turned on; a phone says which kinds it wants' => function () use ($ringing, $joined): void {
+        [$w, $alerts] = $ringing();
+        $d = new Devices($w->store);
+        $on = $joined($w, 'android', 'phone-on');
+        $plain = $joined($w, 'android', 'phone-plain');
+        $none = $joined($w, 'android', 'phone-none');
+        foreach ([$on, $plain, $none] as $id) {
+            $d->setShowsCodes($id, true);
+            $d->setShowsKinds($id, true);
+        }
+        // Only the six kinds are kept, each as yes or no.
+        $d->setKindsOn($on, ['delivery' => true, 'travel' => true, 'code' => false, 'bogus' => true, 'needs' => 'yes']);
+        same(['code' => false, 'delivery' => true, 'travel' => true], $d->kindsOn($on));
+        same(null, $d->kindsOn($plain), 'a phone that never said');
+        $d->setKindsOn($none, ['needs' => false, 'know' => false, 'code' => false, 'delivery' => false, 'travel' => false, 'fyi' => false]);
+        // What was there before these rules began is only noted.
+        $leg = static fn (World $w, string $number): array => ['mode' => 'flight', 'carrier' => 'AA', 'number' => $number, 'fcity' => 'Raleigh', 'fc' => 'RDU', 'tcity' => 'New York', 'tc' => 'LGA', 'dep' => '2031-01-06T08:15', 'arr' => '2031-01-06T09:55', 'dep_at' => $w->clock->now + 5 * 86400, 'arr_at' => $w->clock->now + 5 * 86400 + 6000, 'state' => 'confirmed', 'mid' => '<trip@x>'];
+        $w->store->put('timely', 'old-box', ['type' => 'delivery', 'title' => 'Old Shop', 'status' => 'shipped', 'mat' => $w->clock->now, 'mid' => '']);
+        $w->store->put('leg', 'old-leg', $leg($w, '100'));
+        same(2, $alerts->sweep(), 'what needs you: to the two phones that want it');
+        same(['phone-on', 'phone-plain'], array_column($w->fake->pushed, 'token'));
+        $w->fake->pushed = [];
+
+        // A new delivery, a new flight, and a bill (which has no alert).
+        $w->later(60);
+        $w->store->put('timely', 'box-1', ['type' => 'delivery', 'title' => 'Shop', 'status' => 'out-for-delivery', 'mat' => $w->clock->now, 'mid' => '']);
+        $w->store->put('timely', 'box-2', ['type' => 'delivery', 'title' => '', 'status' => 'shipped', 'starts' => $w->clock->now + 2 * 86400, 'mat' => $w->clock->now, 'mid' => '']);
+        $w->store->put('timely', 'bill-1', ['type' => 'bill', 'title' => 'Power', 'status' => '', 'mat' => $w->clock->now, 'mid' => '']);
+        $w->store->put('leg', 'leg-1', $leg($w, '123'));
+        same(3, $alerts->sweep());
+        same(['phone-on'], array_values(array_unique(array_column($w->fake->pushed, 'token'))), 'only the phone that turned them on');
+        $by = [];
+        foreach ($w->fake->pushed as $p) {
+            $by[$p['data']['t']][$p['data']['who']] = $p['data'];
+        }
+        same(['Out for delivery', 'today'], [$by['delivery']['Shop']['ask'], $by['delivery']['Shop']['page']]);
+        same('Expected ' . gmdate('D M j', $w->clock->now + 2 * 86400 - 300 * 60), $by['delivery']['A delivery']['ask']);
+        same(['Raleigh to New York, leaves ' . gmdate('D M j', gmmktime(12, 0, 0, 1, 6, 2031)) . ', 08:15', '<trip@x>', 'today'], [$by['travel']['Flight AA 123']['ask'], $by['travel']['Flight AA 123']['mid'], $by['travel']['Flight AA 123']['page']]);
+        check($by['delivery']['Shop']['id'] !== $by['delivery']['A delivery']['id'], 'each has an alert of its own');
+        // Once each. A later change to one already told sends nothing.
+        $w->later(60);
+        same(0, $alerts->sweep());
+        $w->store->put('timely', 'box-1', ['type' => 'delivery', 'title' => 'Shop', 'status' => 'delivered', 'mat' => $w->clock->now, 'mid' => '']);
+        $w->store->put('leg', 'leg-1', ['state' => 'delayed'] + $leg($w, '123'));
+        same(0, $alerts->sweep());
+        // Still there two months on: not told again as if it were new.
+        $w->later(70 * 86400);
+        $w->store->put('leg', 'leg-far', ['dep_at' => $w->clock->now + 90 * 86400, 'arr_at' => $w->clock->now + 91 * 86400] + $leg($w, '777'));
+        $alerts->sweep();
+        $w->fake->pushed = [];
+        $w->later(70 * 86400);
+        $alerts->sweep();
+        check(!in_array('travel', array_column(array_column($w->fake->pushed, 'data'), 't'), true));
+
+        // A sign-in code: not to a phone that turned OTP off.
+        $w->fake->pushed = [];
+        $w->arrive(['From' => 'Acme Bank <no-reply@acme.example>', 'To' => 'me@example.com', 'Subject' => 'Your verification code'], ['INBOX', 'UNREAD'], 'Your verification code is 482913. It expires in 10 minutes.');
+        $alerts->sweep();
+        $codes = array_values(array_filter($w->fake->pushed, static fn (array $p): bool => $p['data']['t'] === 'code'));
+        same(['phone-plain'], array_column($codes, 'token'));
+    },
+
+    'a phone tells the helper which kinds of alert it wants' => function (): void {
+        $s = new Site();
+        $phone = $s->join('Phone');
+        $id = (int) $s->api('GET', '/api/devices', null, $phone)->data()['me'];
+        same(200, $s->api('POST', '/api/devices/push', ['token' => 'phone-1', 'ring' => true, 'codes' => true, 'kinds' => true, 'on' => ['needs' => true, 'know' => false, 'code' => true, 'delivery' => true, 'travel' => false, 'fyi' => false]], $phone)->status);
+        same(['code' => true, 'delivery' => true, 'fyi' => false, 'know' => false, 'needs' => true, 'travel' => false], (new Devices($s->app->store()))->kindsOn($id));
+        // Saying nothing about it changes nothing.
+        $s->api('POST', '/api/devices/push', ['ring' => true], $phone);
+        same(false, (new Devices($s->app->store()))->kindsOn($id)['know']);
     },
 
     'done on any device takes the alert off the phones; later brings it back when its time comes' => function () use ($ringing, $joined): void {
@@ -468,13 +628,15 @@ return [
         $pc = $joined($w, 'windows');
         same(1, $alerts->sweep());
         same('focus', $w->fake->pushed[0]['data']['t']);
-        check((int) $w->fake->pushed[0]['data']['by'] > $w->clock->now);
+        check(!isset($w->fake->pushed[0]['data']['by']), 'the first alert is the sentence alone');
         $w->later(3600);
         same(0, $alerts->sweep(), 'two hours to go: not yet');
         $w->later(3700);
         (new Devices($w->store))->inFront($pc);
         same(1, $alerts->sweep());
         same('due', $w->fake->pushed[1]['data']['t']);
+        check((int) $w->fake->pushed[1]['data']['by'] > $w->clock->now);
+        same('Say yes or no to Charlotte.', $w->fake->pushed[1]['data']['ask']);
         same($w->fake->pushed[0]['data']['id'], $w->fake->pushed[1]['data']['id'], 'the notice replaces the first alert instead of stacking');
         same(0, $alerts->sweep());
     },

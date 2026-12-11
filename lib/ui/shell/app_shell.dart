@@ -13,10 +13,12 @@ import '../../app/people_state.dart';
 import '../../app/settings.dart';
 import '../../app/settings_navigation.dart';
 import '../../app/shortcuts.dart';
+import '../../platform/phone_alerts.dart';
 import '../../platform/windows_integration.dart';
 import '../../store/database.dart';
 import '../../store/mail_queries.dart';
 import '../../sync/notification_center.dart';
+import '../../sync/pc_alerts.dart';
 import '../../sync/schedule_service.dart';
 import '../../sync/waiting_sends.dart';
 import '../screens/attachments_screen.dart';
@@ -55,6 +57,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     if (integration != null) {
       unawaited(integration.start());
       ref.read(notificationCenterProvider).start();
+      ref.read(pcAlertsProvider).start();
       // Badge: recompute whenever summaries change.
       final db = ref.read(databaseProvider);
       _badgeSub = db.select(db.rowSummaries).watch().listen((_) => _updateBadge());
@@ -114,7 +117,15 @@ class _AppShellState extends ConsumerState<AppShell> {
     // A clicked toast opens its row.
     ref.listen<OutgoingNotification?>(notificationClickProvider, (prev, next) {
       if (next == null) return;
-      unawaited(openRow(ref.read, next.rowKey));
+      if (next.page == 'today') {
+        // "Good To Know", a delivery, travel: the Précis page.
+        ref.read(destinationProvider.notifier).select(Destination.today);
+      } else if (next.mid != null && next.mid!.isNotEmpty) {
+        // An email that needs you: that email itself.
+        unawaited(ref.read(phoneAlertsProvider).open(next.mid!));
+      } else {
+        unawaited(openRow(ref.read, next.rowKey));
+      }
       ref.read(windowsIntegrationProvider)?.showWindow();
       ref.read(notificationClickProvider.notifier).clear();
     });

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../app/alert_kinds.dart';
 import '../app/app_log.dart';
 import '../app/conversation_state.dart';
 import '../app/destinations.dart';
@@ -40,6 +41,7 @@ class PhoneAlerts {
   StreamSubscription<String>? _opened;
   Future<void>? _setting;
   String? _sentToken;
+  String? _sentOn;
 
   AndroidBridge get _bridge => _ref.read(androidBridgeProvider);
   AppDatabase get _db => _ref.read(databaseProvider);
@@ -71,6 +73,10 @@ class PhoneAlerts {
       if (!link.alertsReady) return state.set(PhoneAlertState.notSetUp);
       final ring = await _db.getSetting(kPhoneRing) != '0';
       await _bridge.setRing(ring);
+      // How each kind arrives is the phone's to draw; which kinds are
+      // wanted at all is also told to the helper, so it sends no others.
+      final kinds = await _db.alertChoices();
+      await _bridge.setKinds(kinds.encode());
       if (!ring) {
         await client.setPush(ring: false);
         return state.set(PhoneAlertState.off);
@@ -81,9 +87,11 @@ class PhoneAlerts {
       if (app == null) return state.set(PhoneAlertState.notSetUp);
       final token = await _bridge.startAlerts(app, client.base.toString());
       if (token == null || token.isEmpty) return state.set(PhoneAlertState.failed);
-      if (token != _sentToken) {
-        await client.setPush(token: token, ring: true);
+      final on = kinds.on;
+      if (token != _sentToken || '$on' != _sentOn) {
+        await client.setPush(token: token, ring: true, on: on);
         _sentToken = token;
+        _sentOn = '$on';
       }
       state.set(PhoneAlertState.on);
     } on HelperException {
@@ -101,6 +109,17 @@ class PhoneAlerts {
     await setUp();
   }
 
+  /// A kind of alert was switched, or given another sound: the phone
+  /// draws its alerts the new way, and the helper is told what is wanted.
+  Future<void> kindsChanged() async {
+    if (!Platform.isAndroid) return;
+    // One already under way may have read the old choices: let it end first.
+    try {
+      await _setting;
+    } catch (_) {}
+    await setUp(ask: false);
+  }
+
   /// Done and Later pressed on alerts while there was no signal.
   Future<void> _sendWaiting(HelperClient client) async {
     final waiting = await _bridge.waitingChanges();
@@ -115,6 +134,12 @@ class PhoneAlerts {
   /// from a person (a sign-in code, say) opens in Feed, where it lives.
   Future<void> open(String messageId) async {
     try {
+      // "Good To Know", a delivery, travel: the Précis page itself.
+      if (messageId.startsWith('page:')) {
+        _ref.read(compactPageProvider.notifier).show(CompactPage.main);
+        _ref.read(destinationProvider.notifier).select(Destination.today);
+        return;
+      }
       final m = await (_db.select(_db.messages)..where((m) => m.messageId.equals(messageId))..limit(1)).getSingleOrNull();
       _ref.read(compactPageProvider.notifier).show(CompactPage.main);
       if (m != null && m.classification == 'feeds' && (await _db.watchMailItem(m.id).first)?.needsYou != true) {

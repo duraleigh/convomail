@@ -32,7 +32,10 @@ import java.util.Locale
  * Alerts on the phone.
  *
  * The helper sends a small message through Google's alert service when an
- * email needs you, a reminder comes due, or a "by" time is an hour away.
+ * email needs you, a reminder comes due, or a "by" time is an hour away;
+ * on the hour, how many new Good to know emails are waiting; and, when the
+ * owner switched them on, a new delivery or leg of travel. The owner sets
+ * each kind in Précis: on or off, and with a sound, silent or minimized.
  * The phone draws the alert itself, so it can carry Done and Later, and so
  * the helper can take it away again when you deal with it somewhere else.
  *
@@ -48,6 +51,9 @@ object Alerts {
     private const val CODES = "codes"
     private const val KNOW = "good_to_know"
     private const val CHATS = "chats"
+    private const val DELIVERIES = "deliveries"
+    private const val TRAVEL = "travel"
+    private const val FYI = "fyi"
     const val ACTION = "com.clayaiken.precis.ALERT_ACTION"
 
     /** The key the app keeps this device's own key to the helper under. */
@@ -119,30 +125,90 @@ object Alerts {
     /** How alerts write a time: 15:00 when true, 3:00 PM when not. */
     fun setClock24(context: Context, h24: Boolean) = prefs(context).edit().putBoolean("h24", h24).apply()
 
+    /** One kind of alert the owner sets in Précis: its channel, its name there, and how loud it is to start with. */
+    private class Kind(val key: String, val base: String, val name: String, val about: String, val importance: Int, val badge: Boolean, val onAtFirst: Boolean)
+
+    private val kinds = listOf(
+        Kind("needs", NEEDS_YOU, "Needs you", "An email that needs you, and a notice an hour before its time.", 4, true, true),
+        Kind("know", KNOW, "Good to know", "On the hour, 06:00 to 20:00: how many new Good to know emails are waiting unopened.", 3, true, true),
+        Kind("delivery", DELIVERIES, "Deliveries", "A new delivery.", 3, true, false),
+        Kind("travel", TRAVEL, "Travel", "A newly booked flight or train.", 3, true, false),
+        Kind("fyi", FYI, "FYI", "A new notice on the FYI card.", 3, true, false),
+        Kind("code", CODES, "OTP", "A sign-in code that just came by email: the code, ready to paste.", 4, false, true),
+    )
+
+    /** What the owner chose for one kind, in Précis's own settings. */
+    private class Choice(val on: Boolean, val mode: String, val sound: String)
+
+    /** How each kind of alert arrives, as the app's settings wrote it. */
+    fun setKinds(context: Context, json: String) {
+        prefs(context).edit().putString("kinds", json).apply()
+        channels(context)
+    }
+
+    private fun choice(context: Context, kind: Kind): Choice {
+        return try {
+            val c = JSONObject(prefs(context).getString("kinds", "{}") ?: "{}").optJSONObject(kind.key) ?: return Choice(kind.onAtFirst, "sound", "")
+            Choice(c.optBoolean("on", kind.onAtFirst), c.optString("mode", "sound"), c.optString("sound", ""))
+        } catch (e: Exception) {
+            Choice(kind.onAtFirst, "sound", "")
+        }
+    }
+
+    /**
+     * The channel a kind uses now. Android lets an app set a channel's
+     * sound and loudness only when it makes the channel, so each choice
+     * other than the first has a channel of its own, named after the choice.
+     */
+    private fun channelOf(kind: Kind, c: Choice): String =
+        if (c.mode == "sound" && c.sound.isEmpty()) kind.base else kind.base + "." + Integer.toHexString((c.mode + "|" + c.sound).hashCode())
+
+    private fun channelFor(context: Context, key: String): String {
+        val kind = kinds.first { it.key == key }
+        return channelOf(kind, choice(context, kind))
+    }
+
+    private fun wanted(context: Context, key: String): Boolean = choice(context, kinds.first { it.key == key }).on
+
     private fun channels(context: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val manager = context.getSystemService(NotificationManager::class.java)
-        // One channel for each kind of alert, so each can be turned off or
-        // given its own sound in the phone's settings for Précis.
-        manager.createNotificationChannel(NotificationChannel(NEEDS_YOU, "Needs you", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "An email that needs you, and a notice an hour before its time."
-            setShowBadge(true)
-        })
-        manager.createNotificationChannel(NotificationChannel(KNOW, "Good to know", NotificationManager.IMPORTANCE_DEFAULT).apply {
-            description = "Something worth knowing that asks nothing of you: an answer you were waiting for, news about your own orders, accounts and bookings."
-            setShowBadge(true)
-        })
-        manager.createNotificationChannel(NotificationChannel(CHATS, "Chats", NotificationManager.IMPORTANCE_DEFAULT).apply {
-            description = "A new email from a person, when it does not need you."
-            setShowBadge(true)
-        })
+        // One channel for each kind of alert, made the way the owner chose
+        // in Précis: with a sound (the phone's, or one they picked), silent,
+        // or minimized. A channel left over from another choice is removed.
+        val have = manager.notificationChannels.map { it.id }.toSet()
+        for (kind in kinds) {
+            val c = choice(context, kind)
+            val id = channelOf(kind, c)
+            if (id !in have) {
+                val importance = when (c.mode) {
+                    "silent" -> NotificationManager.IMPORTANCE_LOW
+                    "min" -> NotificationManager.IMPORTANCE_MIN
+                    else -> kind.importance
+                }
+                manager.createNotificationChannel(NotificationChannel(id, kind.name, importance).apply {
+                    description = kind.about
+                    setShowBadge(kind.badge)
+                    if (c.mode == "sound" && c.sound.isNotEmpty()) {
+                        setSound(
+                            android.net.Uri.parse(c.sound),
+                            android.media.AudioAttributes.Builder()
+                                .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build()
+                        )
+                    }
+                })
+            }
+            for (old in have) {
+                if (old != id && (old == kind.base || old.startsWith(kind.base + "."))) manager.deleteNotificationChannel(old)
+            }
+        }
+        // A new email from a person no longer alerts by itself.
+        if (CHATS in have) manager.deleteNotificationChannel(CHATS)
         manager.createNotificationChannel(NotificationChannel(REMINDERS, "Reminders", NotificationManager.IMPORTANCE_HIGH).apply {
             description = "A reminder you set, at its time."
             setShowBadge(true)
-        })
-        manager.createNotificationChannel(NotificationChannel(CODES, "OTP", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "A sign-in code that just came by email: the code, ready to paste."
-            setShowBadge(false)
         })
         manager.createNotificationChannel(NotificationChannel(QUIET, "During quiet hours", NotificationManager.IMPORTANCE_LOW).apply {
             description = "The same alerts during your quiet hours: they arrive without a sound."
@@ -168,16 +234,25 @@ object Alerts {
         val ask = timesInText(data["ask"] ?: "", h24)
         val by = data["by"]?.toLongOrNull()
         val quiet = data["quiet"] == "1"
+        // Which of the owner's kinds this is; a kind they switched off is not shown.
+        val key = when (kind) {
+            "reminder", "test" -> null
+            "know", "delivery", "travel", "fyi", "code" -> kind
+            // A new email from a person no longer alerts by itself.
+            "chat" -> return
+            else -> "needs"
+        }
+        if (key != null && !wanted(context, key)) return
         if (kind == "code") {
             showCode(context, id, mid, who, data["code"] ?: "", data["until"]?.toLongOrNull(), quiet)
             return
         }
-        val channel = if (quiet) QUIET else when (kind) {
-            "reminder" -> REMINDERS
-            "know" -> KNOW
-            "chat" -> CHATS
-            else -> NEEDS_YOU
+        val channel = if (quiet) QUIET else when (key) {
+            null -> if (kind == "reminder") REMINDERS else channelFor(context, "needs")
+            else -> channelFor(context, key)
         }
+        // "Good To Know", a delivery, travel: a tap opens the Précis page.
+        val page = data["page"] ?: ""
 
         val title = when (kind) {
             "reminder" -> "Reminder"
@@ -188,7 +263,7 @@ object Alerts {
 
         val open = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra("mid", mid)
+            if (page.isNotEmpty()) putExtra("page", page) else putExtra("mid", mid)
         }
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val builder = NotificationCompat.Builder(context, channel)
@@ -198,7 +273,8 @@ object Alerts {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(PendingIntent.getActivity(context, id, open, flags))
             .setAutoCancel(true)
-            .setOnlyAlertOnce(kind != "due")
+            // The hourly "Good To Know" is one alert that comes again each hour: it sounds each time.
+            .setOnlyAlertOnce(kind != "due" && key != "know")
             .setCategory(if (kind == "reminder") NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_EMAIL)
             .setPriority(if (quiet) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
             // What shows on the lock screen says only that something needs you, not what.
@@ -215,7 +291,7 @@ object Alerts {
             }
             builder.addAction(0, label, PendingIntent.getBroadcast(context, id * 4 + request, press, flags))
         }
-        if (kind == "test" || kind == "know" || kind == "chat") {
+        if (kind == "test" || page.isNotEmpty() || key == "know" || key == "delivery" || key == "travel" || key == "fyi") {
             // Nothing to act on: a tap opens it.
         } else if (kind == "reminder") {
             if (uid.isNotEmpty()) action("reminder-done", "Done", 1)
@@ -250,7 +326,8 @@ object Alerts {
         }
         val title = if (who.isEmpty()) "Sign-in code" else "$who · sign-in code"
         val text = if (copied) "$code · copied, ready to paste" else code
-        val builder = NotificationCompat.Builder(context, if (quiet) QUIET else CODES)
+        val codes = channelFor(context, "code")
+        val builder = NotificationCompat.Builder(context, if (quiet) QUIET else codes)
             .setSmallIcon(R.drawable.ic_stat_precis)
             .setContentTitle(title)
             .setContentText(text)
@@ -263,7 +340,7 @@ object Alerts {
             // On a locked phone it says a code came, not what the code is.
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(
-                NotificationCompat.Builder(context, if (quiet) QUIET else CODES)
+                NotificationCompat.Builder(context, if (quiet) QUIET else codes)
                     .setSmallIcon(R.drawable.ic_stat_precis)
                     .setContentTitle(title)
                     .setContentText("Unlock to see it")

@@ -136,7 +136,7 @@ void main() {
   Future<Map<String, MailItem>> other() async => {for (final i in await db.watchOtherMail().first) i.messageId!: i};
 
   group('the lists', () {
-    test('good to know: the newest word on one thing only; never Noise, never what needs you, never what is done', () async {
+    test('good to know: every email from a person, and for the rest the newest word on one thing only; never Noise, never what needs you, never what is done', () async {
       await assistantOn();
       Future<void> says(String id, String line, {bool focus = false, String thing = ''}) =>
           helperSays('read', id, {'line': line, 'focus': focus, 'ask': focus ? 'Answer.' : '', 'why': <String>[], 'answered': false, 'at': 1, 'know': true, 'thing': thing});
@@ -148,17 +148,17 @@ void main() {
       await says('<renee@x>', 'Renee needs a yes or no.', focus: true, thing: 'Charlotte');
       final since = DateTime.now().subtract(const Duration(days: 3));
       var list = await db.watchGoodToKnow(since: since).first;
-      expect([for (final i in list) i.messageId], ['<daily-1@x>'], reason: 'the delivery, once: arrived replaces out for delivery');
+      expect([for (final i in list) i.messageId], ['<daily-1@x>'], reason: 'the delivery, once: arrived replaces out for delivery; Renee needs you, so she is not here');
       expect(list.single.reading!.thing, 'Amazon hard case');
       expect(await db.watchGoodToKnow(since: DateTime.now().subtract(const Duration(hours: 1))).first, isEmpty, reason: 'only what came since then');
       // Done takes it off; the older word on the same thing does not come back in its place for long: it is its own email.
       await db.setMessagesDone([(await message('<daily-1@x>')).id, (await message('<daily-2@x>')).id], true);
       expect(await db.watchGoodToKnow(since: since).first, isEmpty);
-      // With the assistant off there is nothing to show.
+      // With the assistant off only mail from people is left to show.
       await db.setMessagesDone([(await message('<daily-1@x>')).id], false);
       await db.putSetting('helper.assistantOn', '0');
       list = await db.watchGoodToKnow(since: since).first;
-      expect(list, isEmpty);
+      expect([for (final i in list) i.messageId], ['<renee@x>'], reason: 'an email from a person is here whatever the assistant said, or did not say');
     });
 
     test('one sender, two emails, two places: Feed or Noise is settled for each email', () async {

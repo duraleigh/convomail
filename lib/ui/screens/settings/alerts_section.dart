@@ -1,10 +1,15 @@
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:file_selector/file_selector.dart' show XTypeGroup, openFile;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/alert_kinds.dart';
 import '../../../helper/helper_sync.dart';
+import '../../../platform/android_bridge.dart';
 import '../../../platform/phone_alerts.dart';
+import '../../../platform/windows_integration.dart' show playSoundFile;
 import '../../../store/database.dart';
 import '../../../store/helper_queries.dart';
 import '../../../sync/sent_sound.dart';
@@ -50,6 +55,121 @@ class SentSoundSetting extends ConsumerWidget {
             if (on) await ref.read(sentSoundProvider)();
           },
         ),
+      ],
+    );
+  }
+}
+
+/// One switch and one choice for each kind of alert, on this device: on or
+/// off, and with a sound (the device's, or one picked), silent, or minimized.
+class AlertKindsSettings extends ConsumerWidget {
+  const AlertKindsSettings({super.key});
+
+  static Future<void> _set(WidgetRef ref, AlertKind kind, AlertChoice choice) async {
+    final db = ref.read(databaseProvider);
+    await db.putAlertChoices((await db.alertChoices()).withChoice(kind, choice));
+    await ref.read(phoneAlertsProvider).kindsChanged();
+  }
+
+  /// The sound's name as shown on its button.
+  static String _soundName(AlertChoice c) {
+    if (c.sound.isEmpty) return Platform.isAndroid ? 'The phone’s usual sound' : 'Windows’ usual sound';
+    return c.soundName.isEmpty ? 'A sound you picked' : c.soundName;
+  }
+
+  static Future<void> _pickOnPhone(WidgetRef ref, AlertKind kind, AlertChoice c) async {
+    final picked = await ref.read(androidBridgeProvider).pickSound(c.sound);
+    if (picked != null) await _set(ref, kind, c.copyWith(sound: picked.sound, soundName: picked.name));
+  }
+
+  static Future<void> _pickFile(WidgetRef ref, AlertKind kind, AlertChoice c) async {
+    final file = await openFile(acceptedTypeGroups: const [XTypeGroup(label: 'Sound (.wav)', extensions: ['wav'])]);
+    if (file == null) return;
+    await _set(ref, kind, c.copyWith(sound: file.path, soundName: file.name));
+    playSoundFile(file.path);
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final choices = ref.watch(alertChoicesProvider).value ?? const AlertChoices({});
+    final phone = Platform.isAndroid;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SetLabel('What alerts you on this ${deviceWord()}'),
+        const SizedBox(height: AppSpace.sm),
+        Text(
+          'Each kind has its own switch. A kind that is on can arrive with a sound, silent (it shows, with no sound), or minimized (no sound and no pop-up: it waits in the list of notifications).',
+          style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: AppSpace.sm),
+        GroupedList(
+          children: [
+            for (final kind in AlertKind.values) ...[
+              SwitchListTile(
+                key: ValueKey('alert-on-${kind.id}'),
+                secondary: SetIcon(kind.icon, primary: true),
+                title: Text(kind.title),
+                subtitle: Text(kind.about),
+                value: choices.of(kind).on,
+                onChanged: (on) => _set(ref, kind, choices.of(kind).copyWith(on: on)),
+              ),
+              if (choices.of(kind).on)
+                ListTile(
+                  key: ValueKey('alert-how-${kind.id}'),
+                  leading: const SizedBox(width: 24),
+                  title: Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    runSpacing: 4,
+                    children: [
+                      DropdownButton<AlertMode>(
+                        key: ValueKey('alert-mode-${kind.id}'),
+                        value: choices.of(kind).mode,
+                        underline: const SizedBox.shrink(),
+                        items: [for (final m in AlertMode.values) DropdownMenuItem(value: m, child: Text(m.title))],
+                        onChanged: (m) => m == null ? null : _set(ref, kind, choices.of(kind).copyWith(mode: m)),
+                      ),
+                      if (choices.of(kind).mode == AlertMode.sound)
+                        phone
+                            ? OutlinedButton(
+                                key: ValueKey('alert-sound-${kind.id}'),
+                                onPressed: () => _pickOnPhone(ref, kind, choices.of(kind)),
+                                child: Text(_soundName(choices.of(kind)), maxLines: 1, overflow: TextOverflow.ellipsis),
+                              )
+                            : PopupMenuButton<String>(
+                                key: ValueKey('alert-sound-${kind.id}'),
+                                tooltip: 'Pick the sound',
+                                onSelected: (v) {
+                                  final c = choices.of(kind);
+                                  if (v == 'file') {
+                                    _pickFile(ref, kind, c);
+                                  } else if (v == 'Default') {
+                                    _set(ref, kind, c.copyWith(sound: '', soundName: ''));
+                                  } else {
+                                    _set(ref, kind, c.copyWith(sound: 'win:$v', soundName: windowsAlertSounds[v] ?? v));
+                                  }
+                                },
+                                itemBuilder: (_) => [
+                                  for (final e in windowsAlertSounds.entries) PopupMenuItem(value: e.key, child: Text(e.value)),
+                                  const PopupMenuDivider(),
+                                  const PopupMenuItem(value: 'file', child: Text('A sound file of yours (.wav)…')),
+                                ],
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                                  decoration: BoxDecoration(border: Border.all(color: scheme.outline), borderRadius: BorderRadius.circular(AppShapes.full)),
+                                  child: Text(_soundName(choices.of(kind)), maxLines: 1, overflow: TextOverflow.ellipsis, style: text.labelLarge!.copyWith(color: scheme.primary)),
+                                ),
+                              ),
+                    ],
+                  ),
+                ),
+            ],
+          ],
+        ),
+        const SizedBox(height: AppSpace.xl),
       ],
     );
   }
@@ -111,7 +231,7 @@ class AlertsSettings extends ConsumerWidget {
         const SetLabel('Alerts on your phones'),
         const SizedBox(height: AppSpace.sm),
         Text(
-          'A phone rings when an email needs you, when a reminder you set comes due, and once, an hour before a “by” time. Feed and Noise never ring. While Précis is open in front of you on a PC, phones stay silent.',
+          'A phone rings at once when an email needs you, when a reminder you set comes due, and once, an hour before a “by” time. Good to know is counted once an hour instead. Feed and Noise never ring. While Précis is open in front of you on a PC, phones stay silent for mail.',
           style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant),
         ),
         const SizedBox(height: AppSpace.sm),

@@ -73,6 +73,15 @@ final doneTodayProvider = StreamProvider<List<DoneItem>>((ref) => ref.watch(data
 /// button steps out of the way while it is, and comes back when it rests.
 final pageMovingProvider = NotifierProvider<PageMoving, bool>(PageMoving.new);
 
+/// Whether "Good to know" shows every line, not only its first ten.
+class KnowAll extends Notifier<bool> {
+  @override
+  bool build() => false;
+  void set(bool all) => state = all;
+}
+
+final knowAllProvider = NotifierProvider<KnowAll, bool>(KnowAll.new);
+
 class PageMoving extends Notifier<bool> {
   @override
   bool build() => false;
@@ -1233,7 +1242,8 @@ List<MenuChoice> _knowMenu(BuildContext context, WidgetRef ref, MailItem i) {
   return [
     MenuChoice('dismiss', kDismiss, Icons.close_rounded, () => _dismiss(context, db, i.id, 'Good to know')),
     MenuChoice('later', kLater, Icons.snooze_rounded, () => putOffFocusMail(context, ref, i, place: 'Good to know')),
-    MenuChoice('reject', kReject, Icons.block_rounded, () {
+    // An email from a person always belongs here; there is nothing to teach.
+    if (!i.person) MenuChoice('reject', kReject, Icons.block_rounded, () {
       db.setWorthKnowing(i.id, false);
       sayDone(context, 'Taken off Good to know. The assistant is shown it, to learn what kind of thing does not belong here.', undo: () => db.setWorthKnowing(i.id, true));
     }),
@@ -1255,7 +1265,7 @@ List<MenuChoice> _waitingMenu(BuildContext context, WidgetRef ref, WaitingItem w
 /// The menu of an email under Later.
 List<MenuChoice> _laterMailMenu(BuildContext context, WidgetRef ref, MailItem i) {
   final db = ref.read(databaseProvider);
-  final know = !i.needsYou && (i.reading?.know ?? false);
+  final know = !i.needsYou && i.goodToKnow;
   return [
     MenuChoice('back', 'Bring back now', Icons.undo_rounded, () => db.setLaterUntil(i.id, null)),
     MenuChoice('later', kLater, Icons.snooze_rounded, () => putOffFocusMail(context, ref, i, place: know ? 'Good to know' : 'Focus')),
@@ -1286,7 +1296,7 @@ class _GoodToKnow extends ConsumerWidget {
       title: 'Good to know',
       count: items.length,
       children: [
-        for (final i in items.take(10))
+        for (final i in ref.watch(knowAllProvider) ? items : items.take(10))
           if (gmail)
             Listener(
               onPointerDown: (e) => lastPressAt = e.position,
@@ -1306,7 +1316,7 @@ class _GoodToKnow extends ConsumerWidget {
                 title: i.line,
                 titleSpan: WidgetSpan(alignment: PlaceholderAlignment.baseline, baseline: TextBaseline.alphabetic, child: Text(i.line, key: ValueKey('know-line-${i.id}'), textScaler: TextScaler.noScaling, maxLines: 3, overflow: TextOverflow.ellipsis, style: lineTitle(context))),
                 titleLines: 3,
-                subtitle: [i.senderName, if (i.reading!.thing.isNotEmpty) i.reading!.thing, relativeTime(i.at)].join(' · '),
+                subtitle: [i.senderName, if ((i.reading?.thing ?? '').isNotEmpty) i.reading!.thing, relativeTime(i.at)].join(' · '),
                 trailing: LineTap(key: ValueKey('know-done-${i.id}'), icon: Icons.check_rounded, tooltip: 'Done', onTap: () => ref.read(databaseProvider).setMessagesDone([i.id], true)),
               ),
             )
@@ -1337,7 +1347,7 @@ class _GoodToKnow extends ConsumerWidget {
                         Text(i.line, key: ValueKey('know-line-${i.id}'), maxLines: 3, overflow: TextOverflow.ellipsis, style: rowTitle(context)),
                         const SizedBox(height: 2),
                         Text(
-                          [i.senderName, if (i.reading!.thing.isNotEmpty) i.reading!.thing, relativeTime(i.at)].join(' · '),
+                          [i.senderName, if ((i.reading?.thing ?? '').isNotEmpty) i.reading!.thing, relativeTime(i.at)].join(' · '),
                           key: ValueKey('know-from-${i.id}'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -1357,7 +1367,12 @@ class _GoodToKnow extends ConsumerWidget {
               ),
             ),
           ),
-        if (items.length > 10) Padding(padding: gmail ? const EdgeInsets.all(16) : const EdgeInsets.symmetric(vertical: 8), child: Text('and ${items.length - 10} more', style: lineSmall(context))),
+        if (items.length > 10)
+          InkWell(
+            key: const ValueKey('know-more'),
+            onTap: () => ref.read(knowAllProvider.notifier).set(!ref.read(knowAllProvider)),
+            child: Padding(padding: gmail ? const EdgeInsets.all(16) : const EdgeInsets.symmetric(vertical: 8), child: Text(ref.watch(knowAllProvider) ? 'Show fewer' : 'Show ${items.length - 10} more', style: lineSmall(context))),
+          ),
       ],
     );
   }

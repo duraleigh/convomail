@@ -55,6 +55,19 @@ class AndroidBridge {
   Future<String?> startAlerts(Map<String, String> app, String helper) => _channel.invokeMethod<String>('alertsStart', {'app': app, 'helper': helper});
 
   Future<void> stopAlerts() => _channel.invokeMethod<void>('alertsStop');
+
+  /// Tells the phone how each kind of alert arrives (on or off; with a
+  /// sound, silent or minimized; which sound), as [AlertChoices.encode] writes it.
+  Future<void> setKinds(String json) => _channel.invokeMethod<void>('alertsKinds', {'kinds': json});
+
+  /// Opens the phone's own list of alert sounds. Returns the sound picked
+  /// (its address and its name; an empty address is the phone's usual
+  /// sound), or null when the list was closed without picking.
+  Future<({String sound, String name})?> pickSound(String current) async {
+    final m = await _channel.invokeMethod<Map<Object?, Object?>>('alertsPickSound', {'current': current});
+    if (m == null) return null;
+    return (sound: '${m['sound'] ?? ''}', name: '${m['name'] ?? ''}');
+  }
   Future<void> setRing(bool ring) => _channel.invokeMethod<void>('alertsRing', {'ring': ring});
 
   /// Tells the phone's alerts how to write a time: 15:00 or 3:00 PM.

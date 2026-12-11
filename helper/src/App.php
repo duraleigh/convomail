@@ -642,6 +642,10 @@ final class App
                 if (is_bool($j['codes'] ?? null)) {
                     $devices->setShowsCodes($id, $j['codes']);
                 }
+                // Which kinds of alert the owner turned on or off on this phone.
+                if (is_array($j['on'] ?? null)) {
+                    $devices->setKindsOn($id, $j['on']);
+                }
                 return Response::json(['ok' => true, 'alerts' => $this->push()->hasKey()]);
             case 'GET /api/devices':
                 return Response::json(['devices' => array_values(array_filter($devices->all(), static fn (array $d): bool => (int) $d['revoked'] === 0)), 'me' => $id]);

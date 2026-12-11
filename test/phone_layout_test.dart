@@ -531,6 +531,11 @@ void main() {
     expect(find.byKey(const ValueKey('compact-bar')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('settings-row-notifications')));
     await tester.pumpAndSettle();
+    // One switch for each kind of alert comes first.
+    expect(find.byKey(const ValueKey('alert-on-needs')), findsOneWidget);
+    expect(find.byKey(const ValueKey('alert-on-know')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('alerts-quiet')), 300, scrollable: find.byType(Scrollable).last);
     expect(find.text('Alerts on your phones'), findsOneWidget);
     expect(find.byKey(const ValueKey('alerts-quiet')), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -545,6 +550,9 @@ void main() {
   testWidgets('quiet hours set here are kept, and noted for every device', (tester) async {
     await pump(tester, Destination.settings, joined: true);
     await tester.tap(find.byKey(const ValueKey('settings-row-notifications')));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('alerts-quiet')), 300, scrollable: find.byType(Scrollable).last);
+    await tester.ensureVisible(find.byKey(const ValueKey('alerts-quiet')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('alerts-quiet')));
     await tester.pumpAndSettle();

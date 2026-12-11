@@ -13,7 +13,6 @@ import 'package:convomail/store/settings_store.dart';
 import 'package:convomail/sync/notification_center.dart';
 import 'package:convomail/sync/schedule_service.dart';
 import 'package:convomail/sync/sync_engine.dart';
-import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -59,7 +58,7 @@ void main() {
   int addMail(String from, String name, String subject, {bool seen = false, BulkSignals signals = BulkSignals.none}) =>
       imap.folder('INBOX').add(RemoteMessageHeader(uid: 0, from: RemoteAddress(from, name), to: const [me], subject: subject, date: DateTime.now(), flags: MessageFlagsState(seen: seen), signals: signals));
 
-  test('the first download never notifies; later arrivals in INBOX do, grouped by sender', () async {
+  test('the first download reports nothing new; later arrivals are reported; and new mail alerts nothing just for having come', () async {
     addMail('sarah@chen.me', 'Sarah Chen', 'Old one');
     final batches = <List<int>>[];
     final s = syncer(onNew: batches.add);
@@ -73,57 +72,11 @@ void main() {
     expect(batches, hasLength(1));
     expect(batches.single, hasLength(3));
 
-    final shown = await container.read(notificationCenterProvider).onNewMessages(batches.single);
-    expect(shown, hasLength(2), reason: 'one notification per sender');
-    final sarah = shown.firstWhere((n) => n.title.startsWith('Sarah'));
-    expect(sarah.title, 'Sarah Chen · 2 new');
-    expect(sarah.body, 'Lunch? · Re: Lunch?');
-    expect(sarah.rowKey, 'c:sarah@chen.me');
-    expect(shown.firstWhere((n) => n.title == 'Tom Andersen').body, 'Slides');
-    expect(sink.shown, hasLength(2));
-
-    // A chat the user gave a name of their own is called that, for one email and for several.
-    await db.setContactLabel('sarah@chen.me', 'Sarah from the label');
-    await db.setContactLabel('tom@andersen.me', 'Tom A.');
-    final named = await container.read(notificationCenterProvider).onNewMessages(batches.single);
-    expect(named.map((n) => n.title).toSet(), {'Sarah from the label · 2 new', 'Tom A.'});
-    // The name taken off again: as the email says.
-    await db.setContactLabel('tom@andersen.me', null);
-    expect((await container.read(notificationCenterProvider).onNewMessages(batches.single)).map((n) => n.title), contains('Tom Andersen'));
-  });
-
-  test('seen mail, my own mail, muted accounts, muted rows, snoozed rows, and Feeds senders are skipped', () async {
-    addMail('x@y.com', 'X', 'warmup');
-    final s = syncer();
-    await s.syncOnce();
-    final seen = addMail('sarah@chen.me', 'Sarah Chen', 'Read already', seen: true);
-    final muted = addMail('tom@andersen.me', 'Tom Andersen', 'Muted row');
-    final snoozed = addMail('joann@lee.me', 'Joann Lee', 'Snoozed row');
-    final feeds = addMail('noreply@shop.com', 'Shop', 'Order shipped', signals: const BulkSignals(listUnsubscribe: true));
-    final counting = addMail('digest@paper.com', 'Paper', 'Morning edition', signals: const BulkSignals(listUnsubscribe: true, listId: true));
-    final ok = addMail('mike@r.me', 'Mike R', 'Hello');
-    expect([seen, muted, snoozed, feeds, counting, ok], everyElement(greaterThan(0)));
-    await s.syncOnce();
-    await db.into(db.rowPrefs).insertOnConflictUpdate(const RowPrefsCompanion(rowKey: Value('c:tom@andersen.me'), muted: Value(true)));
-    await db.snoozeRow('c:joann@lee.me', DateTime.now().add(const Duration(hours: 1)));
-    await db.setCountsTowardUnread('digest@paper.com', true);
-    final ids = (await db.select(db.messages).get()).map((m) => m.id).toList();
-
-    final shown = await container.read(notificationCenterProvider).onNewMessages(ids);
-    expect(shown.map((n) => n.title).toSet(), {'Mike R', 'Paper', 'X'}, reason: 'Paper counts toward unread; X is the warm-up human');
-
-    // Badge scope on: the shop receipt notifies too.
-    await container.read(settingsProvider.notifier).setBadgeIncludeFeeds(true);
-    sink.shown.clear();
-    final shown2 = await container.read(notificationCenterProvider).onNewMessages(ids);
-    expect(shown2.map((n) => n.title), contains('Shop'));
-
-    // Global switch off: nothing.
-    await container.read(settingsProvider.notifier).setNotificationsEnabled(false);
-    expect(await container.read(notificationCenterProvider).onNewMessages(ids), isEmpty);
-    await container.read(settingsProvider.notifier).setNotificationsEnabled(true);
-    await container.read(settingsProvider.notifier).setAccountMuted(account.id, true);
-    expect(await container.read(notificationCenterProvider).onNewMessages(ids), isEmpty, reason: 'account muted');
+    // An email from a person no longer alerts by itself: one that needs you
+    // alerts once it has been read, and the rest wait for the hourly
+    // "Good To Know" (pc_alerts_test.dart).
+    expect(await container.read(notificationCenterProvider).onNewMessages(batches.single), isEmpty);
+    expect(sink.shown, isEmpty);
   });
 
   test('badge count: People unread, counting Feeds senders, scope setting, snoozed rows excluded', () async {

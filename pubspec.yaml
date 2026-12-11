@@ -64,6 +64,10 @@ dependency_overrides:
   # third_party/appflowy_editor/PATCHES.md for the one-line fix.
   appflowy_editor:
     path: third_party/appflowy_editor
+  # Windows toasts that can be silent or skip the pop-up; see
+  # third_party/local_notifier/PATCHES.md.
+  local_notifier:
+    path: third_party/local_notifier
 
 dev_dependencies:
   flutter_test:
