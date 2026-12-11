@@ -52,6 +52,7 @@ const IconData _do_not_disturb_on = IconData(0xf08f, fontFamily: _f);
 const IconData _download = IconData(0xf090, fontFamily: _f);
 const IconData _draft = IconData(0xe66d, fontFamily: _f);
 const IconData _drafts = IconData(0xe151, fontFamily: _f);
+const IconData _drag_indicator = IconData(0xe945, fontFamily: _f);
 const IconData _drive_file_move = IconData(0xe9a1, fontFamily: _f);
 const IconData _drive_file_rename_outline = IconData(0xe9a2, fontFamily: _f);
 const IconData _edit = IconData(0xf097, fontFamily: _f);
@@ -162,6 +163,7 @@ const IconData _shield = IconData(0xe9e0, fontFamily: _f);
 const IconData _slideshow = IconData(0xe41b, fontFamily: _f);
 const IconData _smartphone = IconData(0xe7ba, fontFamily: _f);
 const IconData _sort = IconData(0xe164, fontFamily: _f);
+const IconData _space_dashboard = IconData(0xe66b, fontFamily: _f);
 const IconData _speed = IconData(0xe9e4, fontFamily: _f);
 const IconData _star = IconData(0xf09a, fontFamily: _f);
 const IconData _star_outline = IconData(0xf09a, fontFamily: _f);
@@ -176,7 +178,6 @@ const IconData _text_format = IconData(0xe165, fontFamily: _f);
 const IconData _timer = IconData(0xe425, fontFamily: _f);
 const IconData _timer_off = IconData(0xe426, fontFamily: _f);
 const IconData _title = IconData(0xe264, fontFamily: _f);
-const IconData _today = IconData(0xe8df, fontFamily: _f);
 const IconData _train = IconData(0xe570, fontFamily: _f);
 const IconData _tune = IconData(0xe429, fontFamily: _f);
 const IconData _undo = IconData(0xe166, fontFamily: _f);
@@ -246,6 +247,7 @@ IconData? symbolFor(IconData icon) {
     0xefdb => _do_not_disturb_on, // do_not_disturb_on_outlined
     0xf6df => _download, // download_rounded
     0xeff4 => _drafts, // drafts_outlined
+    0xf6e3 => _drag_indicator, // drag_indicator_rounded
     0xe20a => _drive_file_move, // drive_file_move_outline
     0xf6e6 => _drive_file_rename_outline, // drive_file_rename_outline_rounded
     0xf030f => _edit_note, // edit_note_rounded
@@ -371,6 +373,8 @@ IconData? symbolFor(IconData icon) {
     0xf3af => _schedule, // snooze_outlined
     0xf01a1 => _schedule, // snooze_rounded
     0xf01a8 => _sort, // sort_rounded
+    0xf3bd => _space_dashboard, // space_dashboard_outlined
+    0xf01af => _space_dashboard, // space_dashboard_rounded
     0xf01b5 => _speed, // speed_rounded
     0xf01d1 => _star_outline, // star_outline_rounded
     0xf01d4 => _star, // star_rounded
@@ -385,8 +389,6 @@ IconData? symbolFor(IconData icon) {
     0xf449 => _timer_off, // timer_off_outlined
     0xf44a => _timer, // timer_outlined
     0xf023d => _title, // title_rounded
-    0xf44d => _today, // today_outlined
-    0xf023f => _today, // today_rounded
     0xf458 => _train, // train_outlined
     0xf024a => _train, // train_rounded
     0xf0258 => _tune, // tune_rounded
@@ -410,7 +412,7 @@ IconData? symbolFor(IconData icon) {
 
 /// Whether that picture is drawn filled in (a star that is on, a pin that is set).
 bool symbolFilled(IconData icon) => switch (icon.codePoint) {
-      0xe450 || 0xe4f4 || 0xf630 || 0xf635 || 0xf0164 || 0xf01d4 || 0xf023f || 0xf0299 => icon.fontFamily == 'MaterialIcons',
+      0xe450 || 0xe4f4 || 0xf630 || 0xf635 || 0xf0164 || 0xf01af || 0xf01d4 || 0xf0299 => icon.fontFamily == 'MaterialIcons',
       _ => false,
     };
 

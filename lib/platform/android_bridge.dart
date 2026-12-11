@@ -40,6 +40,10 @@ class AndroidBridge {
   Future<void> vaultWrite(String key, String value) => _channel.invokeMethod<void>('vaultWrite', {'key': key, 'value': value});
   Future<void> vaultDelete(String key) => _channel.invokeMethod<void>('vaultDelete', {'key': key});
 
+  /// Opens a Google Calendar event's own address in the Calendar app, or in
+  /// the browser when the app is not on the phone. False when neither opened.
+  Future<bool> openCalendarEvent(String link) async => await _channel.invokeMethod<bool>('openCalendarEvent', {'link': link}) ?? false;
+
   /// Whether the phone lets Précis show alerts.
   Future<bool> alertsAllowed() async => await _channel.invokeMethod<bool>('alertsAllowed') ?? false;
 

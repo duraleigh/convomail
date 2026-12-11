@@ -25,7 +25,7 @@ ALIAS = {
     'attach_file': 'attach_file', 'today': 'today',
 }
 # Drawn filled in: the ones that mean "on" or "chosen".
-FILLED = {'star_rounded', 'push_pin', 'chat_bubble_rounded', 'today_rounded', 'settings_rounded', 'check_circle_rounded', 'notifications_active', 'volume_off_rounded'}
+FILLED = {'star_rounded', 'push_pin', 'chat_bubble_rounded', 'today_rounded', 'space_dashboard_rounded', 'settings_rounded', 'check_circle_rounded', 'notifications_active', 'volume_off_rounded'}
 def base(n):
     b = re.sub(r'_(rounded|outlined|sharp)$', '', n)
     if b in ALIAS: return ALIAS[b]

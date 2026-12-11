@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/account_scope.dart';
+import '../../app/calendar_link.dart';
 import '../../app/calendar_state.dart';
 import '../../app/compose_state.dart';
 import '../../app/conversation_state.dart';
@@ -162,6 +163,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     // The parts turned off in Settings are not on the page at all.
     final off = ref.watch(todayCardsOffProvider).value ?? const <String>{};
     bool on(TodayCard c) => !off.contains(c.id);
+    final order = ref.watch(todayCardsOrderProvider).value ?? TodayCard.values;
     // A card with nothing in it is not drawn (only Schedule is). With nothing
     // in the whole left column, the right column is the page.
     final leftHasSomething = (on(TodayCard.needsYou) && (ref.watch(focusMailProvider).value ?? const <MailItem>[]).isNotEmpty) ||
@@ -185,20 +187,36 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     return LayoutBuilder(
       builder: (context, box) {
         final two = box.maxWidth >= 860 && leftHasSomething;
-        final left = [
-          if (on(TodayCard.needsYou)) const _NeedsYou(),
-          if (on(TodayCard.goodToKnow)) const _GoodToKnow(),
-          if (on(TodayCard.waitingOn)) const _WaitingOn(),
-        ];
-        final right = [
-          if (on(TodayCard.schedule)) const _Schedule(),
-          if (on(TodayCard.otp)) const _Fyi(FyiCard.otp),
-          if (on(TodayCard.travel)) const _Travel(),
-          if (on(TodayCard.bookings)) const _Bookings(),
-          for (final c in const [FyiCard.deliveries, FyiCard.payments, FyiCard.fyi])
-            if (!off.contains(c.id)) _Fyi(c),
-          if (on(TodayCard.later)) const _Later(),
-          if (on(TodayCard.done)) const _Done(),
+        // The parts in the user's order (Settings, "The Précis page"). In
+        // one column the whole page follows it. In two, the left column
+        // keeps its three parts and The Lede stays on top; the order holds
+        // within each column.
+        Widget part(TodayCard c) => switch (c) {
+              TodayCard.lede => const _Sentence(),
+              TodayCard.needsYou => const _NeedsYou(),
+              TodayCard.goodToKnow => const _GoodToKnow(),
+              TodayCard.waitingOn => const _WaitingOn(),
+              TodayCard.schedule => const _Schedule(),
+              TodayCard.otp => const _Fyi(FyiCard.otp),
+              TodayCard.travel => const _Travel(),
+              TodayCard.bookings => const _Bookings(),
+              TodayCard.deliveries => const _Fyi(FyiCard.deliveries),
+              TodayCard.payments => const _Fyi(FyiCard.payments),
+              TodayCard.fyi => const _Fyi(FyiCard.fyi),
+              TodayCard.later => const _Later(),
+              TodayCard.done => const _Done(),
+            };
+        const leftParts = {TodayCard.needsYou, TodayCard.goodToKnow, TodayCard.waitingOn};
+        final shown = [for (final c in order) if (on(c)) c];
+        final left = [for (final c in shown) if (leftParts.contains(c)) part(c)];
+        final right = [for (final c in shown) if (!leftParts.contains(c) && c != TodayCard.lede) part(c)];
+        final ledeFirst = shown.isNotEmpty && shown.first == TodayCard.lede;
+        final one = [
+          if (!gmail && !ledeFirst) const SizedBox(height: AppSpace.lg),
+          for (final c in shown) ...[
+            part(c),
+            if (c == TodayCard.lede && !gmail) SizedBox(height: ledeFirst ? AppSpace.lg : AppSpace.md),
+          ],
         ];
         return Stack(
           children: [
@@ -269,9 +287,9 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                           const _UpToDate(),
                         ],
                       ),
-                    if (on(TodayCard.lede)) const _Sentence(),
-                    if (!gmail) const SizedBox(height: AppSpace.lg),
-                    if (two)
+                    if (two) ...[
+                      if (on(TodayCard.lede)) const _Sentence(),
+                      if (!gmail) const SizedBox(height: AppSpace.lg),
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -285,11 +303,9 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: right),
                           ),
                         ],
-                      )
-                    else ...[
-                      ...left,
-                      ...right,
-                    ],
+                      ),
+                    ] else
+                      ...one,
                     if (quiet) const _QuietDay(),
                   ],
                 ),
@@ -1122,6 +1138,8 @@ class _Schedule extends ConsumerWidget {
             ],
             child: gmail
                 ? PhoneItem(
+                    tapKey: ValueKey('today-event-open-${e.id}'),
+                    onTap: calendarEventLink(e.uid, e.calendarId) == null ? null : () => openCalendarEvent(ref, e),
                     leading: e.color == null
                         ? const PhoneCircleIcon(Icons.event_rounded, tone: PhoneTone.blue)
                         : Container(
@@ -1136,7 +1154,11 @@ class _Schedule extends ConsumerWidget {
                     subtitle: (e.location ?? '').isEmpty ? null : e.location,
                     trailing: Text(e.allDay ? 'All day' : _time(e.startAt!), style: lineBig(context).copyWith(fontFeatures: tabularFigures)),
                   )
-                : Padding(
+                : InkWell(
+              key: ValueKey('today-event-open-${e.id}'),
+              borderRadius: BorderRadius.circular(AppShapes.xs),
+              onTap: calendarEventLink(e.uid, e.calendarId) == null ? null : () => openCalendarEvent(ref, e),
+              child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 10),
               child: Row(
                 children: [
@@ -1163,6 +1185,7 @@ class _Schedule extends ConsumerWidget {
                   ),
                 ],
               ),
+            ),
             ),
           ),
       ],

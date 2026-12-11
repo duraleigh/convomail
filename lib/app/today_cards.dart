@@ -4,10 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../store/database.dart';
 import '../store/helper_queries.dart';
 
-/// The parts of the Précis page, in the order the page shows them. Each can
-/// be turned off in Settings; a part that is off is off on every device.
+/// The parts of the Précis page, in the order the page shows them until the
+/// user puts them in another. Each can be turned off in Settings, and moved;
+/// both are the same on every device.
 enum TodayCard {
-  lede('lede', 'The Lede', 'One sentence at the top about what stands out.', Icons.auto_awesome_rounded),
+  lede('lede', 'The Lede', 'One sentence about what stands out.', Icons.auto_awesome_rounded),
   needsYou('needs-you', 'Needs you', 'Emails that ask something of you.', Icons.bolt_rounded),
   goodToKnow('good-to-know', 'Good to know', 'What came today that matters, though nothing is asked.', Icons.lightbulb_outline_rounded),
   waitingOn('waiting-on', 'Waiting on', 'What you sent that has no answer yet.', Icons.hourglass_top_rounded),
@@ -28,10 +29,28 @@ enum TodayCard {
   final String title;
   final String about;
   final IconData icon;
+
+  /// The parts in the order of the stored [ids]; a part the list does not
+  /// name (a new one) comes after them, in its usual place among the rest.
+  static List<TodayCard> inOrder(List<String> ids) {
+    final out = <TodayCard>[];
+    for (final id in ids) {
+      for (final c in values) {
+        if (c.id == id && !out.contains(c)) out.add(c);
+      }
+    }
+    return [...out, for (final c in values) if (!out.contains(c)) c];
+  }
 }
 
 /// The parts of the Précis page that are turned off, by id.
 final todayCardsOffProvider = StreamProvider<Set<String>>((ref) {
   final db = ref.watch(databaseProvider);
   return (db.select(db.settings)..where((s) => s.key.equals(kTodayCardsOff))).watchSingleOrNull().map((row) => HelperQueries.decodeFyiOff(row?.value));
+});
+
+/// The parts of the Précis page in the user's order.
+final todayCardsOrderProvider = StreamProvider<List<TodayCard>>((ref) {
+  final db = ref.watch(databaseProvider);
+  return (db.select(db.settings)..where((s) => s.key.equals(kTodayCardsOrder))).watchSingleOrNull().map((row) => TodayCard.inOrder(HelperQueries.decodeIdList(row?.value)));
 });

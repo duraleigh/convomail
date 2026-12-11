@@ -120,6 +120,24 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "wallColors" -> result.success(Look.colors(this))
+                "openCalendarEvent" -> {
+                    // An event's own address, opened in the Google Calendar app;
+                    // without the app, in whatever opens web links.
+                    val link = android.net.Uri.parse(call.argument<String>("link")!!)
+                    val view = Intent(Intent.ACTION_VIEW, link)
+                    val ok = try {
+                        startActivity(Intent(view).setPackage("com.google.android.calendar"))
+                        true
+                    } catch (e: android.content.ActivityNotFoundException) {
+                        try {
+                            startActivity(view)
+                            true
+                        } catch (e2: android.content.ActivityNotFoundException) {
+                            false
+                        }
+                    }
+                    result.success(ok)
+                }
                 "takeShared" -> {
                     result.success(shared)
                     shared = null

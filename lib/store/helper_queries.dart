@@ -57,6 +57,10 @@ int? _secs(DateTime? t) => t == null ? null : t.millisecondsSinceEpoch ~/ 1000;
 /// The same on every device.
 const kTodayCardsOff = 'today.cardsOff';
 
+/// The setting that holds the order of the parts of the Précis page, as a
+/// JSON list of their ids. The same on every device. Empty: the usual order.
+const kTodayCardsOrder = 'today.cardsOrder';
+
 /// The setting that holds the sentence for the top of Today, as the
 /// helper last sent it.
 const kDaySentence = 'helper.day';
@@ -127,7 +131,26 @@ extension HelperQueries on AppDatabase {
     if (off ? !set.add(id) : !set.remove(id)) return;
     final list = set.toList()..sort();
     await putSetting(kTodayCardsOff, jsonEncode(list));
-    await noteForHelper('pref', 'cards', {'off': list});
+    await noteForHelper('pref', 'cards', {'off': list, 'order': decodeIdList(await getSetting(kTodayCardsOrder))});
+  }
+
+  /// Puts the parts of the Précis page in the order of [ids], here and on
+  /// every other device.
+  Future<void> setTodayCardsOrder(List<String> ids) async {
+    await putSetting(kTodayCardsOrder, jsonEncode(ids));
+    final off = decodeFyiOff(await getSetting(kTodayCardsOff)).toList()..sort();
+    await noteForHelper('pref', 'cards', {'off': off, 'order': ids});
+  }
+
+  /// A stored JSON list of ids, in its order; empty when there is none.
+  static List<String> decodeIdList(String? value) {
+    if (value == null || value.isEmpty) return const [];
+    try {
+      final v = jsonDecode(value);
+      return [if (v is List) for (final x in v) if (x is String) x];
+    } catch (_) {
+      return const [];
+    }
   }
 
   /// Dismisses the sentence at the top of Today that was written at [at]:
@@ -602,7 +625,13 @@ extension HelperQueries on AppDatabase {
         // 12-hour or 24-hour clock, chosen on another device.
         if (k == 'clock') await putSetting(kClockFormat, deleted ? '' : (data['h24'] == true ? '24' : '12'));
         // Parts of the Précis page turned off or on, on another device.
-        if (k == 'cards') await putSetting(kTodayCardsOff, deleted ? '' : jsonEncode([for (final x in (data['off'] is List ? data['off'] as List : const [])) if (x is String) x]));
+        if (k == 'cards') {
+          await putSetting(kTodayCardsOff, deleted ? '' : jsonEncode([for (final x in (data['off'] is List ? data['off'] as List : const [])) if (x is String) x]));
+          // Their order too. A device that does not know about order yet sends none: the order is kept.
+          if (deleted || data['order'] is List) {
+            await putSetting(kTodayCardsOrder, deleted ? '' : jsonEncode([for (final x in data['order'] as List) if (x is String) x]));
+          }
+        }
         // What was said not to belong under FYI, on another device.
         if (k == 'fyioff') await putSetting(kFyiOff, deleted ? '' : jsonEncode([for (final x in (data['list'] is List ? data['list'] as List : const [])) if (x is String) x]));
         return const {};

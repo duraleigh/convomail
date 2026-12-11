@@ -301,37 +301,85 @@ class _AppearanceDetail extends ConsumerWidget {
 
 /// Spec 4.13: global remote-image toggle, aggregate stats, reset.
 /// Which parts of the Précis page are shown: one switch for each.
-class _TodayPageDetail extends ConsumerWidget {
+class _TodayPageDetail extends ConsumerStatefulWidget {
   const _TodayPageDetail();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_TodayPageDetail> createState() => _TodayPageDetailState();
+}
+
+class _TodayPageDetailState extends ConsumerState<_TodayPageDetail> {
+  /// The order just dragged into, shown until the stored one says the same.
+  List<TodayCard>? _moved;
+
+  @override
+  Widget build(BuildContext context) {
     final off = ref.watch(todayCardsOffProvider).value ?? const <String>{};
+    ref.listen(todayCardsOrderProvider, (_, _) => setState(() => _moved = null));
+    final order = _moved ?? ref.watch(todayCardsOrderProvider).value ?? TodayCard.values;
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
+    final bg = PhoneLook.of(context)?.row ?? scheme.surfaceContainerLowest;
     return ListView(
       children: [
         Text(
-          'Choose what shows on the Précis page. A part that is off is off on every device. Nothing is deleted: the mail is still in Focus, Chats, Feed and the other pages.',
+          'Choose what shows on the Précis page, and in what order. To move a part, drag it by the handle at its right. A part that is off is off on every device, and the order is the same on every device. Nothing is deleted: the mail is still in Focus, Chats, Feed and the other pages.',
           key: const ValueKey('today-cards-intro'),
           style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant),
         ),
         const SizedBox(height: AppSpace.md),
-        GroupedList(
+        ReorderableListView(
+          key: const ValueKey('today-cards-list'),
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          buildDefaultDragHandles: false,
+          onReorderItem: (from, to) {
+            final list = [...order];
+            list.insert(to, list.removeAt(from));
+            setState(() => _moved = list);
+            ref.read(databaseProvider).setTodayCardsOrder([for (final c in list) c.id]);
+          },
           children: [
-            for (final c in TodayCard.values)
-              SwitchListTile(
-                key: ValueKey('today-card-switch-${c.id}'),
-                secondary: SetIcon(c.icon),
-                title: Text(c.title),
-                subtitle: Text(c.about),
-                value: !off.contains(c.id),
-                onChanged: (on) => ref.read(databaseProvider).setTodayCardOff(c.id, !on),
+            for (final (i, c) in order.indexed)
+              Padding(
+                key: ValueKey('today-card-row-${c.id}'),
+                padding: EdgeInsets.only(bottom: i == order.length - 1 ? 0 : 2),
+                child: GroupedListItem(
+                  radius: GroupedList.radiusFor(i, order.length),
+                  color: bg,
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.only(left: 16, right: 4),
+                    leading: SetIcon(c.icon),
+                    title: Text(c.title),
+                    subtitle: Text(c.about),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Switch(
+                          key: ValueKey('today-card-switch-${c.id}'),
+                          value: !off.contains(c.id),
+                          onChanged: (on) => ref.read(databaseProvider).setTodayCardOff(c.id, !on),
+                        ),
+                        ReorderableDragStartListener(
+                          index: i,
+                          child: Tooltip(
+                            message: 'Drag to move',
+                            child: Padding(
+                              key: ValueKey('today-card-handle-${c.id}'),
+                              padding: const EdgeInsets.fromLTRB(10, 12, 10, 12),
+                              child: AppIcon(Icons.drag_indicator_rounded, color: scheme.onSurfaceVariant),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
           ],
         ),
         const SizedBox(height: AppSpace.md),
-        Text('A part with nothing in it is not drawn, on or off.', style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant)),
+        Text('A part with nothing in it is not drawn, on or off. On a wide PC window the page has two columns: Needs you, Good to know and Waiting on keep to the left one and The Lede stays on top; the order holds within each column.', style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant)),
         const SizedBox(height: AppSpace.xl),
       ],
     );
