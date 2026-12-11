@@ -677,8 +677,8 @@ return [
         $w->assistantOn();
         $day = new \Precis\Day($w->store, $w->readings);
         $w->claude->answer = static function (string $shown): array {
-            if (str_contains($shown, 'Needs them (')) {
-                return ['sentence' => str_contains($shown, 'Already told') ? 'Your subscription renews Friday.' : 'Renee needs your yes or no.'];
+            if (str_contains($shown, 'Needs them (') || str_contains($shown, 'New since they last read their page')) {
+                return ['sentence' => str_contains($shown, 'New since they last read their page') ? 'Your subscription renews Friday.' : 'Renee needs your yes or no.'];
             }
             return str_contains($shown, 'Daily #')
                 ? ['line' => 'Your subscription renews Friday.', 'thing' => 'Pollstar subscription.', 'needs_owner' => false, 'ask' => '', 'due' => '', 'place' => 'feed', 'know' => true, 'reasons' => ['About your account.']]
@@ -710,9 +710,11 @@ return [
         check($day->refresh());
         $shown = (string) $w->claude->readings()[$n]['body']['messages'][0]['content'];
         check(!str_contains($shown, 'Renee'), 'what was told is not shown to the assistant again');
-        check(str_contains($shown, 'Needs them (0):'));
-        check(str_contains($shown, '- nothing new'));
-        check(str_contains($shown, 'Already told, not to be mentioned or counted: 1 other email that still needs them.'));
+        check(str_contains($shown, 'New since they last read their page'));
+        check(!str_contains($shown, 'Needs them'), 'a heading with nothing new under it is not shown');
+        check(!str_contains($shown, 'nothing'), 'and the writer is not told what is not there');
+        check(!str_contains($shown, 'Already told') && !str_contains($shown, 'other email'), 'nor how much was already told');
+        check(!str_contains($shown, 'Travel') && !str_contains($shown, 'Deliveries'));
         check(str_contains($shown, 'Pollstar Daily'));
         $second = $w->store->item('day', 'today');
         same('Your subscription renews Friday.', $second['text']);
@@ -748,7 +750,7 @@ return [
         check($day->refresh());
         $shown = (string) $w->claude->readings()[$n]['body']['messages'][0]['content'];
         check(str_contains($shown, 'Daily #2') || str_contains($shown, 'Pollstar Daily'), 'the undone one is on the list again');
-        check(str_contains($shown, 'Already told, not to be mentioned or counted: 1 other email that still needs them.'), 'the first dismissal still holds');
+        check(str_contains($shown, 'New since they last read their page') && str_contains($shown, 'Needs them (1):'), 'the first dismissal still holds: of the two emails that need them, only the new one is listed');
     },
 
     'the sentence at the top of Today is written from the lines below it, and only when they change' => function () use ($person, $renee, $news): void {
