@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:appflowy_editor/appflowy_editor.dart';
 import 'package:flutter/material.dart';
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html_parser;
 import 'package:pasteboard/pasteboard.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -93,10 +95,30 @@ class ComposeEditorController extends ChangeNotifier {
   String toHtml() {
     try {
       // Picture sizes as whole pixels: "200", not "200.0".
-      return documentToHTML(editorState.document).replaceAllMapped(RegExp(r'(width|height)="(\d+)(?:\.\d+)?"'), (m) => '${m[1]}="${m[2]}"');
+      return singleSpaced(documentToHTML(editorState.document).replaceAllMapped(RegExp(r'(width|height)="(\d+)(?:\.\d+)?"'), (m) => '${m[1]}="${m[2]}"'));
     } catch (_) {
-      return plainText().split('\n').map((l) => '<p>${const HtmlEscape().convert(l)}</p>').join();
+      return plainText().split('\n').map((l) => '<div>${l.isEmpty ? '<br>' : const HtmlEscape().convert(l)}</div>').join();
     }
+  }
+
+  /// Each line the way Gmail sends it: a plain block, so the line after
+  /// Enter sits right under the one before it in whatever app the email is
+  /// read in. (A paragraph, which is what the editor writes, is shown with
+  /// an empty line's worth of space around it.) A line left empty is one
+  /// empty line.
+  static String singleSpaced(String html) {
+    final all = html_parser.parseFragment(html);
+    dom.Element line() => dom.Element.tag('div');
+    for (final para in all.querySelectorAll('p')) {
+      final div = line()..attributes.addAll(para.attributes);
+      para.reparentChildren(div);
+      if (div.nodes.isEmpty) div.append(dom.Element.tag('br'));
+      para.replaceWith(div);
+    }
+    for (final n in all.nodes.toList()) {
+      if (n is dom.Element && n.localName == 'br') n.replaceWith(line()..append(dom.Element.tag('br')));
+    }
+    return all.outerHtml;
   }
 
   String plainText() {
@@ -418,6 +440,12 @@ class _ComposeEditorState extends State<ComposeEditor> {
     final text = Theme.of(context).textTheme;
     // The phone's look: Gmail's writing area.
     final look = PhoneLook.of(context);
+    // The phone's own text size setting, which the editor does not follow
+    // by itself: what is typed is as large as everything else on the screen.
+    final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+    // A line started with Enter sits right under the one before it, as a
+    // wrapped line does: no space of its own above or below.
+    final single = standardBlockComponentConfiguration.copyWith(padding: (_) => EdgeInsets.zero);
     final words = TextStyleConfiguration(
       text: text.bodyLarge!.copyWith(fontSize: look != null ? 16 : (widget.touch ? 17 : 15), height: 1.5, color: scheme.onSurface),
       bold: const TextStyle(fontWeight: FontWeight.w700),
@@ -434,12 +462,14 @@ class _ComposeEditorState extends State<ComposeEditor> {
             dragHandleColor: scheme.primary,
             selectionColor: scheme.primary.withValues(alpha: 0.22),
             textStyleConfiguration: words,
+            textScaleFactor: scale,
           )
         : EditorStyle.desktop(
             padding: look != null ? const EdgeInsets.fromLTRB(16, 12, 16, 12) : const EdgeInsets.fromLTRB(4, 8, 4, 12),
             cursorColor: scheme.primary,
             selectionColor: scheme.primary.withValues(alpha: 0.22),
             textStyleConfiguration: words,
+            textScaleFactor: scale,
           );
 
     final editor = AppFlowyEditor(
@@ -451,7 +481,12 @@ class _ComposeEditorState extends State<ComposeEditor> {
       // ("Enter a / to insert a block") stays out of its way.
       blockComponentBuilders: look == null
           ? standardBlockComponentBuilderMap
-          : {...standardBlockComponentBuilderMap, ParagraphBlockKeys.type: ParagraphBlockComponentBuilder(showPlaceholder: (_, _) => false)},
+          : {
+              ...standardBlockComponentBuilderMap,
+              ParagraphBlockKeys.type: ParagraphBlockComponentBuilder(configuration: single, showPlaceholder: (_, _) => false),
+              BulletedListBlockKeys.type: BulletedListBlockComponentBuilder(configuration: single.copyWith(placeholderText: (_) => AppFlowyEditorL10n.current.listItemPlaceholder)),
+              NumberedListBlockKeys.type: NumberedListBlockComponentBuilder(configuration: single.copyWith(placeholderText: (_) => AppFlowyEditorL10n.current.listItemPlaceholder)),
+            },
       characterShortcutEvents: standardCharacterShortcutEvents,
       commandShortcutEvents: _commands,
     );

@@ -253,6 +253,26 @@ void main() {
     expect(sink.shown, hasLength(3));
   });
 
+  test('an email put off with "Later" comes back when its time is up, unless it was answered since', () async {
+    final weeksAgo = clock.subtract(const Duration(days: 30));
+    got('renee@booking.example', 'Renee Calloway', 'Dates', id: '<answered@x>', at: weeksAgo);
+    got('sam@band.example', 'Sam Ortiz', 'Poster', id: '<waiting@x>', at: weeksAgo);
+    got('dana@venue.example', 'Dana Pruitt', 'Parking', id: '<replied@x>', at: weeksAgo);
+    await sync();
+    Future<int> id(String mid) async => (await (db.select(db.messages)..where((m) => m.messageId.equals(mid))).getSingle()).id;
+    final past = clock.subtract(const Duration(days: 20));
+    for (final mid in ['<answered@x>', '<waiting@x>', '<replied@x>']) {
+      await db.setLaterUntil(await id(mid), past);
+    }
+    // Renee's needed an answer and got one; Sam's is still waiting; Dana's was replied to from the mail itself.
+    await db.applyingFromHelper(() => db.applyHelperItem('read', '<answered@x>', {'line': 'Renee asked for dates.', 'focus': true, 'ask': 'Send dates.', 'why': <String>[], 'answered': true, 'at': 1, 'know': false, 'thing': ''}, deleted: false));
+    await reading('<waiting@x>', 'Sam sent the poster.');
+    await reading('<replied@x>', 'Dana asked about parking.');
+    await db.customStatement("UPDATE messages SET is_answered = 1 WHERE message_id = '<replied@x>'");
+    final list = await db.watchGoodToKnow(since: clock.subtract(const Duration(hours: 2))).first;
+    expect([for (final i in list) i.messageId], ['<waiting@x>'], reason: 'the two that were answered do not come back');
+  });
+
   test('Good to know on the page is every email from a real person, whatever the assistant said of it', () async {
     got('renee@booking.example', 'Renee Calloway', 'Photos', id: '<photos@x>', at: clock.subtract(const Duration(minutes: 30)));
     got('sam@band.example', 'Sam Ortiz', 'Contract', id: '<contract@x>', at: clock.subtract(const Duration(minutes: 20)));

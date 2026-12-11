@@ -1,3 +1,4 @@
+import 'package:appflowy_editor/appflowy_editor.dart' show AppFlowyEditor, ParagraphBlockKeys, ParagraphBlockComponentBuilder, paragraphNode;
 import 'package:convomail/app/destinations.dart';
 import 'package:convomail/app/layout.dart';
 import 'package:convomail/app/mail_state.dart';
@@ -390,6 +391,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('mail-reply-all')));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    // What is typed is as large as the phone's text size says, and a line
+    // started with Enter has no space of its own above or below.
+    final editor = tester.widget<AppFlowyEditor>(find.byType(AppFlowyEditor));
+    expect(editor.editorStyle.textScaleFactor, closeTo(1.3, 0.001));
+    final para = editor.blockComponentBuilders[ParagraphBlockKeys.type]! as ParagraphBlockComponentBuilder;
+    expect(para.configuration.padding(paragraphNode()), EdgeInsets.zero);
     // Before the keyboard: every address line shows, as on a PC.
     expect(find.byKey(const ValueKey('chip-Cc-nicole@mgmt.example')), findsOneWidget);
     expect(find.byKey(const ValueKey('compose-people-folded')), findsNothing);

@@ -270,8 +270,10 @@ extension MailQueries on AppDatabase {
   /// about the same thing from a sender that is not a person, only the
   /// newest (a delivery that has arrived replaces "out for delivery").
   Stream<List<MailItem>> watchGoodToKnow({int? accountId, required DateTime since}) => _watchMail(
-        // One put off until later comes back when its time is up, whatever day it came.
-        "AND (r.message_id IS NOT NULL OR m.classification <> 'feeds') AND (COALESCE(m.date, m.internal_date) >= ? OR m.later_until IS NOT NULL)",
+        // One put off until later comes back when its time is up, whatever
+        // day it came; unless the user has answered it since, which settles it.
+        "AND (r.message_id IS NOT NULL OR m.classification <> 'feeds') AND (COALESCE(m.date, m.internal_date) >= ? OR m.later_until IS NOT NULL) "
+            "AND NOT (m.later_until IS NOT NULL AND (COALESCE(r.answered, 0) = 1 OR m.is_answered = 1))",
         [Variable.withInt(since.millisecondsSinceEpoch ~/ 1000)],
         accountId: accountId,
         limit: 80,
