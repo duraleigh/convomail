@@ -134,7 +134,11 @@ class _AttachmentsScreenState extends ConsumerState<AttachmentsScreen> {
   FileSource _source = FileSource.all;
   FileKind _kind = FileKind.all;
   FileOrder _order = FileOrder.newest;
-  bool _grid = false;
+  /// Tiles or a list, once the user has picked; until then the PC opens as
+  /// tiles and the phone as a list.
+  bool? _gridChosen;
+  bool get _grid => _gridChosen ?? (PhoneLook.of(context)?.pc ?? false);
+  set _grid(bool v) => _gridChosen = v;
   bool _hideDecoration = true;
 
   @override

@@ -204,6 +204,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(c.read(destinationProvider), Destination.attachments);
     expect(tester.widget<Text>(find.byKey(const ValueKey('attachments-count'))).data, 'Attachments · 5 files');
+    // On the PC the page opens as tiles; the button at the top right turns it into a list.
+    expect(find.byType(GridView), findsOneWidget);
+    expect(find.text('contract.pdf'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byKey(const ValueKey('attachments-view')));
+    await tester.pumpAndSettle();
+    expect(find.byType(GridView), findsNothing);
     expect(find.text('contract.pdf'), findsOneWidget);
     expect(find.text('image001.png'), findsNothing);
     expect(find.textContaining('Sarah Chen · 234 KB'), findsOneWidget);
@@ -244,7 +251,7 @@ void main() {
     expect(find.text('image001.png'), findsOneWidget);
     await chip('attachments-hide-decoration');
 
-    // As a grid, and back.
+    // As tiles again, and back to the list.
     await tester.tap(find.byKey(const ValueKey('attachments-view')));
     await tester.pumpAndSettle();
     expect(find.byType(GridView), findsOneWidget);
