@@ -230,6 +230,29 @@ extension TimelyQueries on AppDatabase {
   /// Drops items long past, so the table stays small.
   Future<void> pruneTimely(DateTime now) => (delete(timelyItems)..where((t) => t.hideAfter.isSmallerThanValue(now.subtract(const Duration(days: 30))))).go();
 
+  /// The setting that says which one-time second looks have been done.
+  static const _recheckKey = 'timely.recheck';
+
+  /// Once: a delivery still showing as "out for delivery" has its email
+  /// read again, because the row of steps in a shop's "Shipped" email
+  /// ("Ordered, Shipped, Out for delivery, Delivered") used to be taken for
+  /// the status. What comes out of the second look is told to the helper
+  /// like any other change, so every device is put right.
+  Future<void> recheckDeliveriesOnce({DateTime? now}) async {
+    if ((int.tryParse(await getSetting(_recheckKey) ?? '') ?? 0) >= 1) return;
+    await customUpdate(
+      '''
+      UPDATE messages SET timely_checked_at = NULL
+      WHERE id IN (SELECT message_id FROM timely_items
+                   WHERE type = 'delivery' AND status = 'out-for-delivery' AND message_id IS NOT NULL
+                     AND dismissed_at IS NULL AND hide_after > ?)
+      ''',
+      variables: [Variable.withInt((now ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000)],
+      updates: {messages},
+    );
+    await putSetting(_recheckKey, '1');
+  }
+
   /// Recent incoming mail not yet checked, newest first.
   Future<List<Message>> messagesForTimelyCheck(int accountId, {int limit = 40, DateTime? now}) async {
     final since = (now ?? DateTime.now()).subtract(lookback);

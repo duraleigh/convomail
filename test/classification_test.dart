@@ -395,6 +395,40 @@ void main() {
         expect((await contact('sarah@x.com')).classification, 'people');
       });
 
+      test('once: a delivery wrongly kept as "out for delivery" has its email read again, and what comes out is told to the helper', () async {
+        await sync();
+        await db.setHelperConnected(true);
+        final m = (await db.select(db.messages).get()).firstWhere((x) => x.fromAddress == 'hello@dailybrief.com');
+        await db.customStatement("UPDATE messages SET subject = 'Shipped: Garden hose', message_id = '<ship-1@x>' WHERE id = ?", [m.id]);
+        const words = 'Sam, your package was shipped!\n\nOrdered\nShipped\nOut for delivery\nDelivered\n\nOrder # 112-1234567-7654321';
+        await db.storeBody(m.id, const RemoteMessageBody(text: words));
+        final mail = (await db.select(db.messages).get()).firstWhere((x) => x.id == m.id);
+        final received = mail.date ?? mail.internalDate!;
+        final right = const TimelyExtractor().extract(TimelyInput(messageKey: '<ship-1@x>', received: received, subject: mail.subject, fromName: 'Acme', fromAddress: mail.fromAddress, text: words, html: '')).single;
+        expect(right.status, isNull);
+        // As an older version of the app left it: the row of steps taken for the status.
+        await db.delete(db.timelyItems).go();
+        await db.upsertTimely(mail, [TimelyFact(type: right.type, dedupeKey: right.dedupeKey, title: right.title, detail: right.detail, startsAt: right.startsAt, actionUrl: right.actionUrl, actionLabel: right.actionLabel, status: 'out-for-delivery')], received);
+        await db.markTimelyChecked(m.id, found: true);
+        await db.delete(db.helperOutbox).go();
+        Future<String?> status() async => (await (db.select(db.timelyItems)..where((t) => t.dedupeKey.equals(right.dedupeKey))).getSingle()).status;
+        Future<DateTime?> checked() async => (await (db.select(db.messages)..where((x) => x.id.equals(m.id))).getSingle()).timelyCheckedAt;
+        expect(await status(), 'out-for-delivery');
+
+        await db.recheckDeliveriesOnce(now: received);
+        expect(await checked(), isNull, reason: 'its email is to be read again');
+        await TimelyService(db, ClassificationService(db)).processMessage(m.id);
+        expect(await status(), isNull, reason: 'shipped, not out for delivery');
+        final told = await db.customSelect("SELECT data FROM helper_outbox WHERE kind = 'timely'").get();
+        expect(told, hasLength(1), reason: 'every device is put right');
+        expect((jsonDecode(told.single.read<String>('data')) as Map)['status'], isNull);
+
+        // Only once: a real "out for delivery" later on is left alone.
+        await db.customStatement("UPDATE timely_items SET status = 'out-for-delivery' WHERE dedupe_key = ?", [right.dedupeKey]);
+        await db.recheckDeliveriesOnce(now: received);
+        expect(await checked(), isNotNull);
+      });
+
       test('the same cards on every device: what is found here is told to the helper; what another device found shows here; the newer email wins in any order', () async {
         await sync();
         await db.setHelperConnected(true);

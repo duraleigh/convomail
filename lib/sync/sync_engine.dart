@@ -754,6 +754,7 @@ class AccountSyncer {
   /// salutation re-check that opening a message runs. Returns how many
   /// messages it went through.
   Future<int> _timelyPass({int batch = 40}) async {
+    await db.recheckDeliveriesOnce();
     final pending = await db.messagesForTimelyCheck(account.id, limit: batch);
     String? selected;
     for (final m in pending) {

@@ -96,6 +96,16 @@ void main() {
       expect(read('Monthly report', text: 'Reference 1Z999AA10123456780.'), isEmpty);
     });
 
+    test('the row of steps in a "Shipped" email is not a status', () {
+      const steps = 'Sam, your package was shipped!\n\nOrdered\nShipped\nOut for delivery\nDelivered\n\nArriving today\nOrder # 112-1234567-7654321';
+      final shipped = read('Shipped: "Garden hose..."', text: steps).single;
+      expect(shipped.status, isNull, reason: 'every step is named; none of them is where the package is');
+      // Said in its own words, it is the status, steps row or not.
+      final out = read('Shipped: "Garden hose..."', text: 'Sam, your package is out for delivery!\n\nOrdered  Shipped  Out for delivery  Delivered\nOrder # 112-1234567-7654321').single;
+      expect(out.status, 'out-for-delivery');
+      expect(out.dedupeKey, shipped.dedupeKey);
+    });
+
     test('out for delivery and delivered are statuses, and later mail shares the key', () {
       final out = read('Your package is out for delivery', text: 'Tracking number 1Z999AA10123456784').single;
       expect(out.status, 'out-for-delivery');

@@ -555,6 +555,10 @@ class TimelyExtractor {
     return null;
   }
 
+  /// "Shipped", "Out for delivery" and "Delivered" side by side, with
+  /// nothing but space or a mark between them: the row of steps.
+  static final _stepRow = RegExp(r'\bshipped[\s|>·•→\-–—]{1,16}out\s+for\s+delivery[\s|>·•→\-–—]{1,16}delivered\b');
+
   List<TimelyFact> _delivery(TimelyInput m) {
     final combined = '${m.subject}\n${m.text}';
     final tracking = _tracking(combined);
@@ -563,7 +567,11 @@ class TimelyExtractor {
     if (tracking == null && _promo.hasMatch(m.subject)) return const [];
 
     final subject = m.subject.toLowerCase();
-    final textHead = (m.text.length > 800 ? m.text.substring(0, 800) : m.text).toLowerCase();
+    // A shop's email about a package often prints every step in a row
+    // ("Ordered  Shipped  Out for delivery  Delivered") with the reached one
+    // marked only by a picture. That row names every step, so it says
+    // nothing about which one the package is at.
+    final textHead = (m.text.length > 800 ? m.text.substring(0, 800) : m.text).toLowerCase().replaceAll(_stepRow, ' ');
     String? status;
     if (RegExp(r'\bout\s+for\s+delivery\b').hasMatch(subject) || RegExp(r'\bout\s+for\s+delivery\b').hasMatch(textHead)) {
       status = 'out-for-delivery';
