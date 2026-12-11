@@ -132,6 +132,11 @@ void main() {
       expect(find.byType(AppShell), findsOneWidget, reason: 'the shell hosts the onboarding screen');
       expect(find.text('Chats'), findsNothing);
 
+      // The page is a box in the middle of the window; it scrolls when the window is short.
+      expect(find.byKey(const ValueKey('first-start-box')), findsOneWidget);
+      expect(find.byKey(const ValueKey('window-close')), findsOneWidget, reason: "Windows' three buttons stay on the first-start page");
+      await tester.ensureVisible(find.byKey(const ValueKey('onboarding-skip')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('onboarding-skip')));
       await tester.pumpAndSettle();
       expect(find.text('Welcome to Précis'), findsNothing);
@@ -153,6 +158,8 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('onboarding-add-account')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('onboarding-add-account')));
       // Timed pumps: the add panel focuses a text field (cursor blink never settles).
@@ -186,8 +193,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.bySemanticsLabel(RegExp(r'^Sarah Chen, 2 unread')), findsOneWidget);
-      expect(find.byTooltip('All accounts'), findsOneWidget, reason: 'account switcher is labelled');
-      expect(find.byTooltip('New message (Ctrl+N)'), findsOneWidget);
+      expect(find.byTooltip('Search options'), findsOneWidget, reason: 'the options button in the search bar is labelled');
+      expect(find.byTooltip('Compose (Ctrl+N)'), findsOneWidget);
       handle.dispose();
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(milliseconds: 50));

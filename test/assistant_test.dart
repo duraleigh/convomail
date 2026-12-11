@@ -22,11 +22,14 @@ import 'package:convomail/store/people_queries.dart';
 import 'package:convomail/store/settings_store.dart';
 import 'package:convomail/store/timely_queries.dart';
 import 'package:convomail/sync/sync_engine.dart';
+import 'package:convomail/ui/phone/phone_parts.dart';
 import 'package:convomail/ui/screens/chats/compose/compose_form.dart';
 import 'package:convomail/ui/screens/chats/html_body_view.dart';
 import 'package:convomail/ui/screens/mail/mail_widgets.dart';
 import 'package:convomail/ui/screens/noise_screen.dart';
+import 'package:convomail/ui/screens/page_type.dart';
 import 'package:convomail/ui/shell/app_shell.dart';
+import 'package:convomail/ui/theme/phone_theme.dart';
 import 'package:convomail/ui/widgets/reading_line.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
@@ -412,36 +415,48 @@ void main() {
       expect(find.byKey(const ValueKey('thread-reply')), findsNothing);
 
       // The Reply button under the email.
-      await tester.tap(find.widgetWithText(TextButton, 'Reply'));
+      await tester.tap(find.byKey(const ValueKey('mail-reply')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('thread-reply')), findsOneWidget, reason: 'Reply opens the reply box under the email');
       expect(find.byType(ComposeForm), findsOneWidget);
       expect(find.byKey(const ValueKey('compose-send')), findsOneWidget);
+      expect(find.byKey(const ValueKey('compose-window')), findsNothing, reason: 'an answer is written in the page, not in the small window');
       expect(c.read(destinationProvider), Destination.focus, reason: 'it stays in Focus');
-      expect(find.textContaining('Reply · Spring dates'), findsOneWidget);
+      String kind() => tester.widget<Text>(find.descendant(of: find.byKey(const ValueKey('compose-kind')), matching: find.byType(Text))).data!;
+      expect(kind(), 'Reply');
+      expect(find.byKey(const ValueKey('mail-reply')), findsNothing, reason: 'the three buttons give way to the box');
       expect(tester.takeException(), isNull);
 
-      // Forward, then Reply all: the box changes to what was asked.
-      await tester.tap(find.widgetWithText(TextButton, 'Forward'));
+      // The box's first line changes it to Forward or Reply all.
+      await tester.tap(find.byKey(const ValueKey('compose-kind')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Forward · Spring dates'), findsOneWidget);
-      // Reply all under the email is a button with its name on it.
-      await tester.ensureVisible(find.widgetWithText(TextButton, 'Reply all'));
+      await tester.tap(find.text('Forward').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(TextButton, 'Reply all'));
+      expect(kind(), 'Forward');
+      await tester.tap(find.byKey(const ValueKey('compose-kind')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Reply all · Spring dates'), findsOneWidget);
-      // And it sits at the top of the email too, next to Reply.
-      await tester.tap(find.byTooltip('Close (Esc)'));
+      await tester.tap(find.text('Reply all').last);
       await tester.pumpAndSettle();
+      expect(kind(), 'Reply all');
+
+      // Closed, the three buttons are back under the email, side by side.
+      await tester.tap(find.byKey(const ValueKey('compose-close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('thread-reply')), findsNothing);
       expect(tester.getTopLeft(find.byKey(const ValueKey('mail-reply-all'))).dx, greaterThan(tester.getTopLeft(find.byKey(const ValueKey('mail-reply'))).dx));
+      expect(tester.getTopLeft(find.byKey(const ValueKey('mail-forward'))).dx, greaterThan(tester.getTopLeft(find.byKey(const ValueKey('mail-reply-all'))).dx));
       expect((tester.getCenter(find.byKey(const ValueKey('mail-reply-all'))).dy - tester.getCenter(find.byKey(const ValueKey('mail-reply'))).dy).abs(), lessThan(1));
       await tester.tap(find.byKey(const ValueKey('mail-reply-all')));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Reply all · Spring dates'), findsOneWidget);
+      expect(kind(), 'Reply all');
+      await tester.tap(find.byKey(const ValueKey('compose-close')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('mail-forward')));
+      await tester.pumpAndSettle();
+      expect(kind(), 'Forward');
 
-      // The arrow at the top does the same; nothing jumps to Chats.
-      await tester.tap(find.byTooltip('Close (Esc)'));
+      // Nothing jumps to Chats.
+      await tester.tap(find.byKey(const ValueKey('compose-close')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('thread-reply')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('mail-reply')));
@@ -473,7 +488,7 @@ void main() {
       await tester.tap(find.byKey(ValueKey('mail-row-${renee.id}')));
       await tester.pumpAndSettle();
       expect(find.byKey(ValueKey('reading-${renee.id}')), findsOneWidget);
-      expect(find.text('Renee needs your yes or no on Charlotte, March 14.'), findsOneWidget);
+      expect(find.textContaining('Renee needs your yes or no on Charlotte, March 14.', findRichText: true), findsWidgets);
       await tester.tap(find.byKey(ValueKey('why-${renee.id}')));
       await tester.pumpAndSettle();
       expect(find.text('Why this is in Focus'), findsOneWidget);
@@ -546,7 +561,9 @@ void main() {
       // Swiping a row right is Done.
       await tester.drag(find.byKey(ValueKey('mail-row-${renee.id}')), const Offset(500, 0));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Nothing needs you'), findsOneWidget);
+      expect(find.textContaining('need you'), findsNothing, reason: 'with nothing left, the top line just says Focus');
+      expect(find.textContaining('needs you'), findsNothing);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('mail-list-subtitle'))).data, 'Focus');
       expect((await tester.runAsync(() => message('<renee@x>')))!.doneAt, isNotNull);
       await teardown(tester);
     });
@@ -629,7 +646,7 @@ void main() {
     testWidgets('Feed is a list of emails by day; each row says what the email is; one sender can be in Feed and in Noise', (tester) async {
       await tester.runAsync(filled);
       await pumpApp(tester, Destination.feed);
-      expect(find.text('Worth knowing. Nothing here needs a reply.'), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('mail-list-subtitle'))).data, 'Feed · Worth knowing. Nothing here needs a reply.');
       expect(find.text('Your subscription renews Friday.'), findsOneWidget, reason: 'the assistant\'s line, not the subject');
       expect(find.text('Five stories, one about spring theater tours.'), findsNothing, reason: 'that one is in Noise');
       expect(find.text('70% off, today only'), findsNothing);
@@ -679,29 +696,30 @@ void main() {
       final renee = (await tester.runAsync(() => message('<renee@x>')))!;
       await pumpApp(tester, Destination.today);
       expect(tester.widget<Text>(find.byKey(const ValueKey('today-sentence-text'))).data, 'Renee needs your yes or no on Charlotte by tomorrow, and the bank payment failed.');
-      expect(find.descendant(of: find.byKey(const ValueKey('today-sentence')), matching: find.text('THE LEDE')), findsOneWidget, reason: 'the sentence is labeled');
-      // Light: plain words beside a thin line, not a filled block.
+      expect(find.descendant(of: find.byKey(const ValueKey('today-sentence')), matching: find.text('The Lede')), findsOneWidget, reason: 'the sentence is labeled');
+      // A soft tinted card with round corners, in the place Gmail gives its summary.
       final lede = tester.widget<Container>(find.byKey(const ValueKey('today-sentence'))).decoration! as BoxDecoration;
-      expect(lede.color, isNull);
-      expect((lede.border! as Border).left.width, 3);
-      expect(tester.widget<Text>(find.byKey(const ValueKey('today-sentence-text'))).style!.fontWeight, FontWeight.w400);
-      expect(find.byKey(const ValueKey('today-title')), findsNothing, reason: 'the page is named on the rail only');
-      expect(find.text('Précis'), findsOneWidget);
+      expect(lede.color, Theme.of(tester.element(find.byKey(const ValueKey('today-sentence')))).colorScheme.primaryContainer);
+      expect(lede.borderRadius, BorderRadius.circular(20));
+      expect(tester.widget<Text>(find.byKey(const ValueKey('today-sentence-text'))).style!.fontWeight, isNot(FontWeight.w700));
+      expect(find.byKey(const ValueKey('today-title')), findsNothing, reason: 'the page is named in the left list only');
+      expect(find.descendant(of: find.byKey(const ValueKey('side-today')), matching: find.text('Précis')), findsOneWidget);
       final when = tester.widget<Text>(find.byKey(const ValueKey('today-sentence-when'))).data!;
       expect(when, startsWith('Written '));
       expect(when, endsWith(', after 14 new emails'));
       expect(tester.getTopLeft(find.byKey(const ValueKey('today-sentence'))).dy, lessThan(tester.getTopLeft(find.byKey(const ValueKey('today-needs-you'))).dy), reason: 'above the cards');
 
       // The line: what to do in bold; who, by when and why under it. (The subject shows when the email is opened.)
-      expect(find.text('Say yes or no to Charlotte, March 14.'), findsOneWidget);
-      expect(tester.widget<Text>(find.text('Say yes or no to Charlotte, March 14.')).style!.fontWeight, FontWeight.w700);
-      expect(tester.widget<Text>(find.byKey(ValueKey('needs-why-${renee.id}'))).data, 'Renee needs your yes or no on Charlotte, March 14.');
-      expect(tester.widget<Text>(find.byKey(ValueKey('needs-who-${renee.id}'))).data, 'Renee Calloway');
-      // Every group is named by a small label over its card, in capitals, with how many.
-      expect(find.descendant(of: find.byKey(const ValueKey('today-needs-you')), matching: find.text('NEEDS YOU')), findsOneWidget);
-      expect(tester.widget<Text>(find.byKey(const ValueKey('today-label-needs-you'))).style!.fontSize, 10.5);
+      final line = find.byKey(ValueKey('needs-${renee.id}'));
+      expect(find.descendant(of: line, matching: find.text('Say yes or no to Charlotte, March 14.')), findsOneWidget);
+      expect(tester.widget<Text>(find.text('Say yes or no to Charlotte, March 14.')).style!.fontWeight, FontWeight.w700, reason: 'unread: in bold');
+      expect(find.descendant(of: line, matching: find.text('Renee needs your yes or no on Charlotte, March 14.')), findsOneWidget, reason: 'why');
+      expect(find.descendant(of: line, matching: find.text('Renee Calloway')), findsOneWidget, reason: 'who');
+      // Every group is named by a label over its lines, with how many.
+      expect(find.descendant(of: find.byKey(const ValueKey('today-needs-you')), matching: find.text('Needs you')), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('today-label-needs-you'))).style!.fontSize, 14);
       expect(tester.widget<Text>(find.byKey(const ValueKey('today-count-needs-you'))).data, '2');
-      expect(tester.widget<Text>(find.byKey(ValueKey('needs-by-${renee.id}'))).data, startsWith('by tomorrow'));
+      expect(tester.widget<PhoneTag>(find.byKey(ValueKey('needs-by-${renee.id}'))).text, 'By tomorrow');
       expect(find.textContaining('Draft'), findsNothing, reason: 'nothing is drafted');
 
       // Later on the line: it moves down to Later.
@@ -807,7 +825,8 @@ void main() {
       final c = await pumpApp(tester, Destination.today);
       expect(find.text('Call the bank by 3 PM.'), findsOneWidget);
       expect(tester.widget<Text>(find.byKey(const ValueKey('today-sentence-text'))).data, 'The bank wants a call by 3:00 p.m. and Renee is waiting.');
-      expect(tester.widget<Text>(find.byKey(ValueKey('needs-by-${bank.id}'))).data, matches(RegExp(r'^by tomorrow \d{1,2}:\d\d [AP]M$')));
+      expect(find.text('The bank wants a call before 3:00 PM.'), findsOneWidget);
+      expect(tester.widget<PhoneTag>(find.byKey(ValueKey('needs-by-${bank.id}'))).text, 'By tomorrow');
 
       // Chosen in Settings, Appearance.
       c.read(settingsSectionProvider.notifier).select(SettingsSection.appearance);
@@ -823,15 +842,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Call the bank by 15:00.'), findsOneWidget);
       expect(tester.widget<Text>(find.byKey(const ValueKey('today-sentence-text'))).data, 'The bank wants a call by 15:00 and Renee is waiting.');
-      expect(tester.widget<Text>(find.byKey(ValueKey('needs-why-${bank.id}'))).data, 'The bank wants a call before 15:00.');
-      expect(tester.widget<Text>(find.byKey(ValueKey('needs-by-${bank.id}'))).data, matches(RegExp(r'^by tomorrow \d\d:\d\d$')));
+      expect(find.descendant(of: find.byKey(ValueKey('needs-${bank.id}')), matching: find.text('The bank wants a call before 15:00.')), findsOneWidget);
       expect(find.textContaining(RegExp(r'\d [AP]M')), findsNothing, reason: 'no 12-hour time is left anywhere on Today');
 
       // Chosen on another device: this one follows, with the page already open.
       await tester.runAsync(() => helperSays('pref', 'clock', {'h24': false}));
       await tester.pumpAndSettle();
       expect(find.text('Call the bank by 3 PM.'), findsOneWidget);
-      expect(tester.widget<Text>(find.byKey(ValueKey('needs-by-${bank.id}'))).data, matches(RegExp(r'^by tomorrow \d{1,2}:\d\d [AP]M$')));
+      expect(find.text('The bank wants a call before 3:00 PM.'), findsOneWidget);
       await teardown(tester);
     });
 
@@ -891,9 +909,9 @@ void main() {
       final renee = (await tester.runAsync(() => message('<renee@x>')))!;
       final c = await pumpApp(tester, Destination.today);
       expect(find.byKey(const ValueKey('today-good-to-know')), findsOneWidget);
-      expect(find.descendant(of: find.byKey(const ValueKey('today-good-to-know')), matching: find.text('GOOD TO KNOW')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('today-good-to-know')), matching: find.text('Good to know')), findsOneWidget);
       expect(tester.widget<Text>(find.byKey(ValueKey('know-line-${parcel.id}'))).data, 'Your hard case was delivered at 3:10 PM and left at the front door.');
-      expect(tester.widget<Text>(find.byKey(ValueKey('know-from-${parcel.id}'))).data, startsWith('Pollstar Daily · Amazon hard case · '));
+      expect(find.descendant(of: find.byKey(ValueKey('know-${parcel.id}')), matching: find.textContaining('Pollstar Daily · Amazon hard case · ')), findsOneWidget, reason: 'who it is from and what it is about');
       expect(find.byKey(ValueKey('know-${renee.id}')), findsNothing, reason: 'what needs you is under Needs you, not here too');
       expect(tester.getTopLeft(find.byKey(const ValueKey('today-good-to-know'))).dy, greaterThan(tester.getTopLeft(find.byKey(const ValueKey('today-needs-you'))).dy), reason: 'right under Needs you');
 
@@ -1070,8 +1088,10 @@ void main() {
       expect(tester.widget<Text>(find.byKey(const ValueKey('leg-from-leg:$b'))).style!.fontSize!, lessThan(tester.widget<Text>(find.byKey(const ValueKey('leg-from-leg:$a'))).style!.fontSize!));
       expect(tester.getSize(find.byKey(const ValueKey('leg-leg:$b'))).height, lessThan(tester.getSize(find.byKey(const ValueKey('leg-leg:$a'))).height), reason: 'a pass takes less room than the large picture');
       expect(find.byKey(const ValueKey('leg-leg:AA9|x|RDU|CLT')), findsNothing, reason: 'landed');
-      Material section() => tester.widget<Material>(find.byKey(const ValueKey('today-card-travel')));
-      expect((section().shape! as RoundedRectangleBorder).side, BorderSide.none);
+      // The lines of the card take a wash of color only for a delay or a cancellation.
+      Color? tint() => tester.widget<SegTint>(find.descendant(of: card, matching: find.byType(SegTint))).color;
+      Color washed(Color c) => Color.alphaBlend(c.withValues(alpha: 0.22), PhoneLook.of(tester.element(card))!.row);
+      expect(tint(), isNull);
 
       // The invitation to check in came: a button that goes where the email's own button goes.
       expect(find.byKey(const ValueKey('leg-checkin-leg:$a')), findsNothing);
@@ -1088,7 +1108,7 @@ void main() {
       await tester.runAsync(() => helperSays('leg', a, leg('AA4704', 'RDU', 'Raleigh/Durham', 'LGA', 'New York LaGuardia', out, state: 'delayed', dep0: '2026-11-16T21:10', arr0: '2026-11-16T23:15', wasDep: '2026-11-16T19:57', wasArr: '2026-11-16T22:00')));
       await tester.pumpAndSettle();
       expect(text('leg-heading-leg:$a'), 'DELAYED');
-      expect((section().shape! as RoundedRectangleBorder).side.color, const Color(0xFFFFCA28));
+      expect(tint(), washed(const Color(0xFFFFCA28)));
       expect([text('leg-dep-leg:$a-was'), text('leg-dep-leg:$a'), text('leg-arr-leg:$a-was'), text('leg-arr-leg:$a')], ['7:57 PM', '9:10 PM', '10:00 PM', '11:15 PM']);
       expect(tester.widget<Text>(find.byKey(const ValueKey('leg-dep-leg:$a-was'))).style!.decoration, TextDecoration.lineThrough);
       expect(tester.widget<Text>(find.byKey(const ValueKey('leg-dep-leg:$a'))).style!.color, const Color(0xFFFFCA28));
@@ -1098,7 +1118,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(text('leg-heading-leg:$b'), 'CANCELLED');
       expect(find.byKey(const ValueKey('leg-large-leg:$b')), findsOneWidget);
-      expect((section().shape! as RoundedRectangleBorder).side.color, const Color(0xFFEF5350));
+      expect(tint(), washed(const Color(0xFFEF5350)));
 
       // A click on a leg opens the newest email about it, with the way back.
       await tester.tap(find.byKey(const ValueKey('leg-route-leg:$a')));
@@ -1127,7 +1147,7 @@ void main() {
       });
       await pumpApp(tester, Destination.today);
       final card = find.byKey(const ValueKey('today-bookings'));
-      expect(find.descendant(of: card, matching: find.text('BOOKINGS')), findsOneWidget);
+      expect(find.descendant(of: card, matching: find.text('Bookings')), findsOneWidget);
       String text(String key) => tester.widget<Text>(find.byKey(ValueKey(key))).data!;
       const hotel = 'booking:hotel|88412207';
       const car = 'booking:car_service|cr-5521';

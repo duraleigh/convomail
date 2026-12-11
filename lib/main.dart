@@ -29,13 +29,14 @@ import 'platform/phone_alerts.dart';
 import 'platform/phone_share.dart';
 import 'platform/single_instance.dart';
 import 'platform/windows_integration.dart';
+import 'platform/windows_look.dart';
 import 'sync/notification_center.dart';
 import 'sync/schedule_service.dart';
 import 'sync/sync_controller.dart';
 import 'sync/waiting_sends.dart';
 import 'ui/shell/app_shell.dart';
 import 'ui/shell/window_bar.dart';
-import 'ui/theme/app_theme.dart';
+import 'ui/theme/pc_theme.dart';
 import 'ui/theme/phone_theme.dart';
 import 'ui/theme/tokens.dart';
 
@@ -177,15 +178,17 @@ Future<void> main(List<String> args) async {
       minimumSize: AppLayout.minWindowSize,
       center: true,
       title: 'Précis',
-      // No system title bar or frame: WindowFrame draws a see-through one.
+      // No title bar: the app's own top row takes its place, with Windows'
+      // three buttons at its right end. The window keeps Windows' own edge,
+      // round corners and shadow. It is see-through where Précis paints
+      // nothing solid, so Windows can draw acrylic there.
       titleBarStyle: TitleBarStyle.hidden,
       backgroundColor: Colors.transparent,
     );
+    // Asked for before anything is drawn, so the first page already has
+    // Windows' acrylic behind it.
+    windowHandle = await windowManager.getId();
     await windowManager.waitUntilReadyToShow(options, () async {
-      // Frameless: no Windows outline or shadow around the see-through
-      // frame. WindowFrame provides the resize edges instead.
-      await windowManager.setAsFrameless();
-      await windowManager.setHasShadow(false);
       if (!StartupArgs.minimized) {
         await windowManager.show();
         await windowManager.focus();
@@ -207,6 +210,7 @@ Future<void> main(List<String> args) async {
         }),
   ]);
   _container = container;
+  if (Platform.isWindows) container.read(winLookProvider.notifier).start();
   if (Platform.isAndroid) {
     // The page runs under the phone's own bars, as Gmail's does, and wears
     // the wallpaper's colors from the first frame.
@@ -227,6 +231,9 @@ Future<void> main(List<String> args) async {
 }
 
 ProviderContainer? _container;
+
+/// The window, as Windows knows it (0 until it exists).
+int windowHandle = 0;
 
 Future<void> _showWindow() async {
   if (!Platform.isWindows) return;
@@ -318,6 +325,17 @@ class _PrecisAppState extends ConsumerState<PrecisApp> {
     if (mounted) context.visitChildElements(_drawAgain);
   }
 
+  (bool, bool)? _dressed;
+
+  /// Asks Windows for acrylic behind the window (or to stop), whenever
+  /// light or dark, or Windows' "Transparency effects", changes.
+  void _dressWindow(bool dark, WinLook win) {
+    final now = (dark, win.transparency);
+    if (_dressed == now || windowHandle == 0) return;
+    _dressed = now;
+    setWindowAcrylic(windowHandle, on: win.transparency, tint: dark ? const Color(0xFF202020) : const Color(0xFFF3F3F3));
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
@@ -326,19 +344,34 @@ class _PrecisAppState extends ConsumerState<PrecisApp> {
     // The phone wears its own look; the PC keeps the one it has.
     final phone = ref.watch(phoneLookProvider);
     final wall = phone ? ref.watch(wallColorsProvider) : null;
+    // The PC takes its colors from Windows.
+    final win = phone ? WinLook.standard : ref.watch(winLookProvider);
+    final contrast = !phone && win.contrast != null;
     return MaterialApp(
       title: 'Précis',
       debugShowCheckedModeBanner: false,
-      theme: phone ? PhoneTheme.light(wall) : AppTheme.light(),
-      darkTheme: phone ? PhoneTheme.dark(wall) : AppTheme.dark(),
-      themeMode: settings.themeMode,
+      theme: phone ? PhoneTheme.light(wall) : PcTheme.light(win),
+      darkTheme: phone ? PhoneTheme.dark(wall) : PcTheme.dark(win),
+      // A Windows contrast theme decides for itself.
+      themeMode: contrast ? ThemeMode.light : settings.themeMode,
       home: const AppShell(),
-      // The see-through frame holds every screen, onboarding included.
-      builder: (context, child) => MediaQuery(
-        // Time pickers follow the same clock setting.
-        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: h24),
-        child: ref.watch(windowChromeProvider) ? WindowFrame(child: child!) : child!,
-      ),
+      builder: (context, child) {
+        if (!phone && ref.watch(windowChromeProvider)) _dressWindow(Theme.of(context).brightness == Brightness.dark, win);
+        Widget page = child!;
+        if (!phone) {
+          // On the PC a short message sits at the bottom left, never across
+          // the whole window.
+          final theme = Theme.of(context);
+          final width = MediaQuery.sizeOf(context).width;
+          final right = width > 504 ? width - 24 - 456 : 24.0;
+          page = Theme(data: theme.copyWith(snackBarTheme: theme.snackBarTheme.copyWith(insetPadding: EdgeInsets.fromLTRB(24, 0, right, 24))), child: page);
+        }
+        return MediaQuery(
+          // Time pickers follow the same clock setting.
+          data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: h24),
+          child: page,
+        );
+      },
     );
   }
 }

@@ -14,6 +14,7 @@ import 'package:convomail/store/settings_store.dart';
 import 'package:convomail/store/sync_queries.dart';
 import 'package:convomail/sync/sync_controller.dart';
 import 'package:convomail/sync/sync_engine.dart';
+import 'package:convomail/ui/phone/phone_parts.dart';
 import 'package:convomail/ui/screens/chats/conversation_pane.dart';
 import 'package:convomail/ui/screens/chats/html_body_view.dart';
 import 'package:convomail/ui/screens/chats/search_results_view.dart';
@@ -260,18 +261,25 @@ void main() {
       await db.close();
     }
 
-    testWidgets('typing in the search bar shows People and Message hits; opening a hit selects the row, expands, and highlights', (tester) async {
-      await pumpApp(tester);
-      await tester.tap(find.byKey(const ValueKey('search-button')));
+    // The search bar is always at the top of the window: click in it, type, press Enter.
+    Future<void> search(WidgetTester tester, String words) async {
+      final field = find.byKey(const ValueKey('pc-search-field'));
+      await tester.tap(field);
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(SearchBar).first, 'figma');
+      await tester.enterText(field, words);
+      await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
+    }
+
+    testWidgets('typing in the search bar shows People and Message hits; opening a hit selects the row, expands, and highlights', (tester) async {
+      await pumpApp(tester);
+      await search(tester, 'figma');
 
       expect(find.byType(SearchResultsView), findsOneWidget);
       expect(find.byKey(const ValueKey('include-feeds')), findsOneWidget);
-      expect(find.textContaining('PEOPLE'), findsOneWidget, reason: 'Sarah matches by subject preview');
-      expect(find.textContaining('MESSAGES · 2'), findsOneWidget, reason: 'Sarah subject + Tom body');
+      expect(find.widgetWithText(PhoneLabel, 'People'), findsOneWidget, reason: 'Sarah matches by subject preview');
+      expect(tester.widget<PhoneLabel>(find.widgetWithText(PhoneLabel, 'Messages')).count, '2', reason: 'Sarah subject + Tom body');
       final container = ProviderScope.containerOf(tester.element(find.byType(AppShell)));
       final hits = container.read(searchHitsProvider).value!;
       final tomHit = hits.firstWhere((h) => h.message.fromAddress == 'tom@x.com');
@@ -293,18 +301,14 @@ void main() {
       await pumpApp(tester);
       await tester.tap(find.byKey(const ValueKey('filter-menu')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Unread').last);
+      await tester.tap(find.byKey(const ValueKey('chip-unread')));
       await tester.pumpAndSettle();
       // Mark Sarah's Figma message read; the unread-scoped search then finds only Tom.
       final sarahFigma = (await db.select(db.messages).get()).firstWhere((m) => m.subject == 'Figma access');
       await (db.update(db.messages)..where((m) => m.id.equals(sarahFigma.id))).write(const MessagesCompanion(isSeen: Value(true)));
       await db.refreshDirtyRows();
-      await tester.tap(find.byKey(const ValueKey('search-button')));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(SearchBar).first, 'figma');
-      await tester.pump(const Duration(milliseconds: 300));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('MESSAGES · 1'), findsOneWidget);
+      await search(tester, 'figma');
+      expect(tester.widget<PhoneLabel>(find.widgetWithText(PhoneLabel, 'Messages')).count, '1');
 
       await tester.tap(find.byKey(const ValueKey('include-feeds')));
       await tester.pumpAndSettle();

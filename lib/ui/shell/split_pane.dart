@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/layout.dart';
 import '../phone/phone_parts.dart';
+import '../theme/phone_theme.dart';
 
 /// Two panes side by side with a draggable divider. The left pane has a
 /// fixed, user-adjustable width clamped to [minLeft]..[maxLeft]; the right
@@ -51,6 +52,9 @@ class _SplitPaneState extends ConsumerState<SplitPane> {
   late double _left = widget.initialLeftWidth;
   bool _hover = false;
   bool _drag = false;
+
+  /// The PC: the width was dragged in this visit.
+  bool _pcSet = false;
 
   /// On a phone: whether this pane is showing something full screen, as
   /// last told to the bar along the bottom.
@@ -110,10 +114,71 @@ class _SplitPaneState extends ConsumerState<SplitPane> {
         ),
       );
     }
+    final look = PhoneLook.of(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final maxLeft = (constraints.maxWidth - widget.minRight).clamp(widget.minLeft, widget.maxLeft);
         final left = _left.clamp(widget.minLeft, maxLeft).toDouble();
+        // The PC: the list straight on the page, and what is open in a
+        // rounded box of its own beside it. The gap between them is the
+        // handle that sets the list's width.
+        if (look != null && look.pc) {
+          // The PC's list is wider than the old one was; a width saved by
+          // the old look starts at the new one.
+          final pcMax = (constraints.maxWidth - 30 - widget.minRight).clamp(340.0, 560.0);
+          final left = (_left <= 344 && !_pcSet ? 420.0 : _left).clamp(340.0, pcMax).toDouble();
+          final maxLeft = pcMax;
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(6, 6, 16, 14),
+            child: Row(
+              children: [
+                SizedBox(width: left, child: widget.left),
+                MouseRegion(
+                  cursor: SystemMouseCursors.resizeLeftRight,
+                  onEnter: (_) => setState(() => _hover = true),
+                  onExit: (_) => setState(() => _hover = false),
+                  child: GestureDetector(
+                    key: const ValueKey('split-handle'),
+                    behavior: HitTestBehavior.opaque,
+                    onHorizontalDragStart: (_) => setState(() {
+                      _drag = true;
+                      _pcSet = true;
+                      _left = left;
+                    }),
+                    onHorizontalDragUpdate: (d) => setState(() => _left = (_left + d.delta.dx).clamp(340.0, maxLeft)),
+                    onHorizontalDragEnd: (_) {
+                      setState(() => _drag = false);
+                      widget.onLeftWidthChanged?.call(_left.clamp(340.0, maxLeft).toDouble());
+                    },
+                    child: SizedBox(
+                      width: 8,
+                      child: Center(
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 120),
+                          width: 3,
+                          margin: const EdgeInsets.symmetric(vertical: 24),
+                          decoration: BoxDecoration(color: _drag || _hover ? scheme.primary : Colors.transparent, borderRadius: BorderRadius.circular(2)),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Material(
+                      key: const ValueKey('pc-open-box'),
+                      color: look.row,
+                      borderRadius: BorderRadius.circular(20),
+                      clipBehavior: Clip.antiAlias,
+                      child: SizedBox.expand(child: widget.right),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
         return Row(
           children: [
             SizedBox(width: left, child: widget.left),

@@ -33,31 +33,44 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final phone = ref.watch(isTouchDeviceProvider);
+    final pcLook = PhoneLook.of(context);
+    final pc = pcLook != null && pcLook.pc;
+    // On the PC the page is one box in the middle of the window.
+    Widget box(Widget child) => !pc
+        ? child
+        : Padding(
+            padding: const EdgeInsets.all(24),
+            child: Container(
+              key: const ValueKey('first-start-box'),
+              decoration: BoxDecoration(color: pcLook.row, borderRadius: BorderRadius.circular(28), border: Border.all(color: pcLook.line)),
+              child: child,
+            ),
+          );
     if (phone || _joining) {
       return Scaffold(
         backgroundColor: PhoneLook.of(context)?.page ?? scheme.surface,
         body: SafeArea(
           child: Align(
-            alignment: PhoneLook.of(context) != null ? Alignment.topCenter : Alignment.center,
+            alignment: PhoneLook.of(context) != null && !pc ? Alignment.topCenter : Alignment.center,
             child: SingleChildScrollView(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: Padding(
-                  padding: PhoneLook.of(context) != null ? const EdgeInsets.fromLTRB(24, 40, 24, 24) : const EdgeInsets.all(AppSpace.xl),
+                constraints: BoxConstraints(maxWidth: pc ? 568 : 560),
+                child: box(Padding(
+                  padding: pc ? const EdgeInsets.all(28) : (PhoneLook.of(context) != null ? const EdgeInsets.fromLTRB(24, 40, 24, 24) : const EdgeInsets.all(AppSpace.xl)),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Image.asset('assets/logo.png', key: const ValueKey('app-logo'), width: 56, height: 56, filterQuality: FilterQuality.medium),
                       const SizedBox(height: AppSpace.lg),
-                      if (phone) ...[
-                        Text('Welcome to Précis', style: PhoneLook.of(context) != null ? TextStyle(fontSize: 30, color: scheme.onSurface) : text.displaySmall),
+                      if (phone || pc) ...[
+                        Text('Welcome to Précis', style: PhoneLook.of(context) != null ? TextStyle(fontSize: pc ? 26 : 30, color: scheme.onSurface) : text.displaySmall),
                         const SizedBox(height: AppSpace.lg),
                       ],
                       JoinDeviceForm(onCancel: phone ? null : () => setState(() => _joining = false)),
                     ],
                   ),
-                ),
+                )),
               ),
             ),
           ),
@@ -65,13 +78,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       );
     }
     return Scaffold(
-      backgroundColor: scheme.surface,
+      backgroundColor: pc ? Colors.transparent : scheme.surface,
       body: Center(
         // Scrolls when the window is too short to show it all.
         child: SingleChildScrollView(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: Padding(
+            constraints: BoxConstraints(maxWidth: pc ? 620 : 560),
+            child: box(Padding(
               padding: const EdgeInsets.all(AppSpace.xl),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -118,7 +131,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   ),
                 ],
               ),
-            ),
+            )),
           ),
         ),
       ),

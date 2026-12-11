@@ -26,10 +26,12 @@ import '../screens/focus_screen.dart';
 import '../screens/noise_screen.dart';
 import '../screens/settings_screen.dart';
 import '../screens/today_screen.dart';
+import '../theme/phone_theme.dart';
 import '../theme/tokens.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/tonal_avatar.dart';
 import 'compact_shell.dart';
+import 'pc_shell.dart';
 import 'top_search_bar.dart';
 
 /// The single-window desktop shell: navigation rail on the left, destination
@@ -144,18 +146,25 @@ class _AppShellState extends ConsumerState<AppShell> {
     final settings = ref.watch(settingsProvider);
     final accounts = ref.watch(accountsProvider).value;
     if (ref.watch(showOnboardingProvider) && !settings.onboardingDone && accounts != null && accounts.isEmpty) {
-      return const OnboardingScreen();
+      return PhoneLook.of(context)?.pc == true ? const PcBare(child: OnboardingScreen()) : const OnboardingScreen();
     }
 
-    if (isCompactLayout(context, ref)) return CompactShell(content: _content, searchBar: const TopSearchBar());
+    final pcLook = PhoneLook.of(context)?.pc ?? false;
+    if (!pcLook && isCompactLayout(context, ref)) return CompactShell(content: _content, searchBar: const TopSearchBar());
 
     return AppShortcutScope(
       onCompose: () {
-        // Feed and Noise have the same compose pane; anywhere else goes to Chats.
-        if (!ref.read(destinationProvider).isList) ref.read(destinationProvider.notifier).select(Destination.chats);
+        // The PC writes in a small window over whatever page is open.
+        // Otherwise: Feed and Noise have the same compose pane; anywhere
+        // else goes to Chats.
+        final window = (PhoneLook.of(context)?.pc ?? false) && !isCompactLayout(context, ref);
+        if (!window && !ref.read(destinationProvider).isList) ref.read(destinationProvider.notifier).select(Destination.chats);
+        if (window && ref.read(composeProvider) != null) return;
         ref.read(composeProvider.notifier).open();
       },
-      child: Scaffold(
+      child: PhoneLook.of(context)?.pc == true
+          ? PcShell(content: _content)
+          : Scaffold(
         backgroundColor: scheme.surface,
         body: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

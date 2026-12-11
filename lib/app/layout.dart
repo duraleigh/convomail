@@ -3,6 +3,13 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../ui/theme/phone_theme.dart';
+
+/// Below this width a PC window shows a list and its open email one at a
+/// time, and below [pcFoldBelow] the left list folds by itself.
+const double pcOnePaneBelow = 900;
+const double pcFoldBelow = 1080;
+
 /// Set by tests to try the phone layout (true) or the PC layout (false)
 /// whatever they run on. Null lets the device decide.
 final forceCompactProvider = Provider<bool?>((ref) => null);
@@ -40,8 +47,10 @@ class CompactDetail extends Notifier<bool> {
 /// The phone layout: one pane at a time with a bar along the bottom.
 ///
 /// A phone gets it either way up. A tablet gets it upright, and the PC's
-/// side-by-side layout when turned sideways. A PC never gets it.
+/// side-by-side layout when turned sideways. A PC gets one pane at a time
+/// (inside its own frame) only when its window is too narrow for two.
 bool isCompactLayout(BuildContext context, WidgetRef ref) {
+  if (PhoneLook.of(context)?.pc == true) return MediaQuery.sizeOf(context).width < pcOnePaneBelow;
   final forced = ref.watch(forceCompactProvider);
   if (forced != null) return forced;
   if (!ref.watch(isTouchDeviceProvider)) return false;

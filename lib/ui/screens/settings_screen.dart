@@ -96,6 +96,79 @@ class SettingsScreen extends ConsumerWidget {
         ),
       );
     }
+    final look = PhoneLook.of(context);
+    if (look != null && look.pc) {
+      // The PC: the parts listed at the left under their labels, the chosen
+      // one in the pill; its page beside it, no wider than is easy to read.
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(8, 6, 16, 0),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 300,
+              child: ListView(
+                key: const PageStorageKey('settings-list'),
+                padding: const EdgeInsets.only(bottom: 16),
+                children: [
+                  for (final (name, parts) in _PhoneList.groupsFor(pc: true)) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+                      child: Text(name, key: ValueKey('settings-label-$name'), style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: scheme.primary)),
+                    ),
+                    for (final s in parts)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 2),
+                        child: Material(
+                          color: s == section ? scheme.secondaryContainer : Colors.transparent,
+                          borderRadius: BorderRadius.circular(21),
+                          clipBehavior: Clip.antiAlias,
+                          child: InkWell(
+                            key: ValueKey('settings-row-${s.name}'),
+                            onTap: () => ref.read(settingsSectionProvider.notifier).select(s),
+                            child: SizedBox(
+                              height: 42,
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(10, 0, 14, 0),
+                                child: Row(
+                                  children: [
+                                    PhoneCircleIcon(s.icon, tone: _PhoneList._tone(s), size: 30),
+                                    const SizedBox(width: 14),
+                                    Expanded(child: Text(s.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: s == section ? scheme.onSecondaryContainer : scheme.onSurface))),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 28),
+            Expanded(
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 760),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 8, 0, 14),
+                        child: Text(section.label, key: const ValueKey('settings-title'), style: TextStyle(fontSize: 24, color: scheme.onSurface)),
+                      ),
+                      Expanded(child: _Detail(section)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     return DestinationFrame(
       title: 'Settings',
       padContent: false,
@@ -155,15 +228,22 @@ class _PhoneList extends ConsumerWidget {
     ('This app', [SettingsSection.about]),
   ];
 
+  /// The PC has two parts of its own (its keys, and being Windows' mail
+  /// app), under "This PC".
+  static List<(String, List<SettingsSection>)> groupsFor({required bool pc}) => [
+        for (final g in _groups)
+          if (g.$1 != 'This app') g,
+        if (pc) ('This PC', const [SettingsSection.keyboard, SettingsSection.defaultApp, SettingsSection.about]) else _groups.last,
+      ];
+
   static PhoneTone _tone(SettingsSection s) => switch (s) {
-        SettingsSection.accounts || SettingsSection.devices || SettingsSection.contacts => PhoneTone.blue,
+        SettingsSection.accounts || SettingsSection.devices || SettingsSection.contacts || SettingsSection.defaultApp => PhoneTone.blue,
         SettingsSection.assistant || SettingsSection.notifications => PhoneTone.pink,
         SettingsSection.appearance => PhoneTone.yellow,
         SettingsSection.privacy || SettingsSection.calendar => PhoneTone.green,
         SettingsSection.peopleGroups || SettingsSection.todayPage => PhoneTone.teal,
         SettingsSection.feeds => PhoneTone.orange,
-        SettingsSection.about => PhoneTone.red,
-        _ => PhoneTone.plain,
+        SettingsSection.about || SettingsSection.keyboard => PhoneTone.red,
       };
 
   @override
@@ -175,10 +255,10 @@ class _PhoneList extends ConsumerWidget {
         key: const PageStorageKey('settings-list'),
         padding: const EdgeInsets.only(bottom: 24),
         children: [
-          for (final (name, parts) in _groups) ...[
+          for (final (name, parts) in groupsFor(pc: PhoneLook.of(context)?.pc ?? false)) ...[
             PhoneLabel(name, textKey: ValueKey('settings-label-$name')),
             for (final s in parts)
-              if (settingsSectionOnPhone(s))
+              if (settingsSectionOnPhone(s) || (PhoneLook.of(context)?.pc ?? false))
                 PhoneSegItem(
                   first: s == parts.first,
                   last: s == parts.last,
@@ -270,7 +350,7 @@ class _AppearanceDetail extends ConsumerWidget {
         ),
         if (PhoneLook.of(context) != null) ...[
           const SizedBox(height: AppSpace.sm),
-          Text('“System” follows your phone. The colors come from your wallpaper.', style: text.bodySmall!.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          Text(PhoneLook.of(context)!.pc ? '“System” follows Windows. The accent color and the see-through parts come from Windows too.' : '“System” follows your phone. The colors come from your wallpaper.', style: text.bodySmall!.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
         ],
         const SizedBox(height: AppSpace.xl),
         const SetLabel('Clock'),

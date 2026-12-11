@@ -229,9 +229,13 @@ class MailRowTile extends StatelessWidget {
         first: first,
         last: last,
         read: !item.unread || faded,
+        // On the PC the open email's line sits in the pill color.
+        picked: selected && PhoneLook.of(context)!.pc,
+        keepShape: true,
         child: PhoneMailRow(
           tapKey: ValueKey('mail-row-${item.id}'),
           onTap: onTap,
+          onSecondaryTapUp: onMenu == null ? null : (d) => onMenu!(d.globalPosition),
           // A long press is the phone's right click.
           onLongPress: onMenu == null
               ? null

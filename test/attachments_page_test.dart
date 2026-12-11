@@ -203,7 +203,7 @@ void main() {
     await tester.tap(find.text('Attachments'));
     await tester.pumpAndSettle();
     expect(c.read(destinationProvider), Destination.attachments);
-    expect(tester.widget<Text>(find.byKey(const ValueKey('attachments-count'))).data, '5 files');
+    expect(tester.widget<Text>(find.byKey(const ValueKey('attachments-count'))).data, 'Attachments · 5 files');
     expect(find.text('contract.pdf'), findsOneWidget);
     expect(find.text('image001.png'), findsNothing);
     expect(find.textContaining('Sarah Chen · 234 KB'), findsOneWidget);
@@ -211,37 +211,38 @@ void main() {
     // Search by sender.
     await tester.enterText(find.byKey(const ValueKey('attachments-search')), 'shop');
     await tester.pumpAndSettle();
-    expect(tester.widget<Text>(find.byKey(const ValueKey('attachments-count'))).data, '1 file');
+    expect(tester.widget<Text>(find.byKey(const ValueKey('attachments-count'))).data, 'Attachments · 1 file');
     expect(find.text('Invoice 1042.pdf'), findsOneWidget);
     expect(find.text('contract.pdf'), findsNothing);
     await tester.enterText(find.byKey(const ValueKey('attachments-search')), '');
     await tester.pumpAndSettle();
 
+    // The filters are chips in one strip that scrolls sideways; a chip is brought into view, then clicked.
+    Finder strip() => find.ancestor(of: find.byWidgetPredicate((w) => w is ChoiceChip || w is FilterChip).first, matching: find.byType(Scrollable)).first;
+    Future<void> chip(String key, {bool back = false}) async {
+      await tester.scrollUntilVisible(find.byKey(ValueKey(key)), back ? -200 : 200, scrollable: strip());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey(key)));
+      await tester.pumpAndSettle();
+    }
+
     // Chats or Feed.
-    await tester.tap(find.descendant(of: find.byKey(const ValueKey('attachments-source')), matching: find.text('Feed')));
-    await tester.pumpAndSettle();
-    expect(tester.widget<Text>(find.byKey(const ValueKey('attachments-count'))).data, '1 file');
-    await tester.tap(find.descendant(of: find.byKey(const ValueKey('attachments-source')), matching: find.text('All')));
-    await tester.pumpAndSettle();
+    await chip('attachments-source-feed');
+    expect(tester.widget<Text>(find.byKey(const ValueKey('attachments-count'))).data, 'Attachments · 1 file');
+    // The chip again: every file is back.
+    await chip('attachments-source-feed');
+    expect(tester.widget<Text>(find.byKey(const ValueKey('attachments-count'))).data, 'Attachments · 5 files');
 
     // The kind of file.
-    await tester.tap(find.byKey(const ValueKey('attachments-kind')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('PDF').last);
-    await tester.pumpAndSettle();
-    expect(tester.widget<Text>(find.byKey(const ValueKey('attachments-count'))).data, '2 files');
-    await tester.tap(find.byKey(const ValueKey('attachments-kind')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('All kinds').last);
-    await tester.pumpAndSettle();
+    await chip('attachments-kind-pdf', back: true);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('attachments-count'))).data, 'Attachments · 2 files');
+    await chip('attachments-kind-all', back: true);
 
     // Logos and signature pictures, when asked for.
-    await tester.tap(find.byKey(const ValueKey('attachments-hide-decoration')));
-    await tester.pumpAndSettle();
-    expect(tester.widget<Text>(find.byKey(const ValueKey('attachments-count'))).data, '7 files');
+    await chip('attachments-hide-decoration');
+    expect(tester.widget<Text>(find.byKey(const ValueKey('attachments-count'))).data, 'Attachments · 7 files');
     expect(find.text('image001.png'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('attachments-hide-decoration')));
-    await tester.pumpAndSettle();
+    await chip('attachments-hide-decoration');
 
     // As a grid, and back.
     await tester.tap(find.byKey(const ValueKey('attachments-view')));

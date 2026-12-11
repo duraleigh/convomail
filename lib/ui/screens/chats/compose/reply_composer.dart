@@ -43,6 +43,12 @@ class ReplyComposer extends ConsumerWidget {
       };
       final subtitle = original == null ? '' : (original.subject.isEmpty ? '(no subject)' : original.subject);
       final look = PhoneLook.of(context);
+      if (look != null && look.pc && !fill) {
+        return ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.6),
+          child: PcReplyBox(request: request, draft: draft != null && draft.kind == request.kind ? draft : null),
+        );
+      }
       if (look != null) {
         // Gmail's reply page: flat, with its own top bar.
         return ColoredBox(
@@ -128,6 +134,37 @@ class ReplyComposer extends ConsumerWidget {
     }
 
     final gmail = PhoneLook.of(context) != null;
+    final pc = PhoneLook.of(context)?.pc ?? false;
+    // The PC: one quiet bar that starts a new email to this person, in the
+    // writing window. Answering an email is done on the email itself.
+    final address = !row.isGroup && row.identityKey.contains('@') ? row.identityKey : null;
+    if (pc && draft == null && address != null) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+        child: Material(
+          color: PhoneLook.of(context)!.tone,
+          borderRadius: BorderRadius.circular(AppShapes.full),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: const ValueKey('reply-pill'),
+            onTap: () => ref.read(composeProvider.notifier).open(ComposeRequest.newMessage(to: [row.title == address ? address : '${row.title} <$address>'])),
+            child: SizedBox(
+              height: 48,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Row(
+                  children: [
+                    AppIcon(Icons.edit_outlined, size: 20, color: scheme.onSurfaceVariant),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text('Write to $firstName', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: scheme.onSurfaceVariant))),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return Padding(
       padding: gmail ? const EdgeInsets.fromLTRB(16, 16, 16, 16) : const EdgeInsets.fromLTRB(12, 8, 12, 12),
       child: Row(
@@ -176,6 +213,38 @@ class ReplyComposer extends ConsumerWidget {
             icon: const AppIcon(Icons.forward_rounded),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The PC's reply box: an outlined box right under the email, with the
+/// arrow that switches between Reply, Reply all and Forward, the address
+/// line, the words, and Send along the bottom.
+class PcReplyBox extends ConsumerWidget {
+  const PcReplyBox({super.key, required this.request, this.draft});
+  final ComposeRequest request;
+  final Draft? draft;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final look = PhoneLook.of(context)!;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+      child: Material(
+        key: const ValueKey('thread-reply'),
+        color: look.inset,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: Theme.of(context).colorScheme.outline)),
+        clipBehavior: Clip.antiAlias,
+        child: SingleChildScrollView(
+          child: ComposeForm(
+            key: ValueKey('reply-${request.hashCode}'),
+            request: request,
+            compact: true,
+            existingDraft: draft,
+            onClose: () => ref.read(replyRequestProvider.notifier).close(),
+          ),
+        ),
       ),
     );
   }

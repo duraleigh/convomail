@@ -464,9 +464,14 @@ class _ThreadCard extends StatelessWidget {
               key: ValueKey('thread-card-${newest.id}'),
               onTap: onToggle,
               child: Padding(
-                padding: look != null ? const EdgeInsets.fromLTRB(16, 12, 4, 12) : const EdgeInsets.fromLTRB(14, 12, 12, 12),
+                padding: look != null ? EdgeInsets.fromLTRB(look.pc ? 12 : 16, 12, 4, 12) : const EdgeInsets.fromLTRB(14, 12, 12, 12),
                 child: Row(
                   children: [
+                    // On the PC a small arrow at the left shows the thread is closed or open.
+                    if (look != null && look.pc) ...[
+                      AppIcon(expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 20, color: scheme.onSurfaceVariant),
+                      const SizedBox(width: 12),
+                    ],
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,

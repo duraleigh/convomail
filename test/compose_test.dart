@@ -13,7 +13,6 @@ import 'package:convomail/store/settings_store.dart';
 import 'package:convomail/sync/sync_controller.dart';
 import 'package:convomail/sync/sync_engine.dart';
 import 'package:convomail/ui/screens/chats/compose/compose_form.dart';
-import 'package:convomail/ui/screens/chats/compose/compose_pane.dart';
 import 'package:convomail/ui/screens/chats/compose/recipient_field.dart';
 import 'package:convomail/ui/screens/chats/html_body_view.dart';
 import 'package:convomail/ui/shell/app_shell.dart';
@@ -107,18 +106,42 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await settle(tester);
 
-    expect(find.byType(ComposePane), findsOneWidget);
+    // On the PC a new email is written in a small window at the bottom right, over the page.
+    const window = ValueKey('compose-window');
+    expect(find.byKey(window), findsOneWidget);
     expect(find.text('New message'), findsOneWidget);
+    final page = tester.getRect(find.byKey(const ValueKey('pc-panel')));
+    final small = tester.getRect(find.byKey(window));
+    expect(small.size, const Size(580, 620));
+    expect(small.bottom, page.bottom);
+    expect(page.right - small.right, 28);
+    expect(find.text('Pick a person'), findsOneWidget, reason: 'the page stays behind it');
+    // The line folds it down to its title; the arrows make it large.
+    await tester.tap(find.byKey(const ValueKey('compose-fold')));
+    await settle(tester);
+    expect(tester.getSize(find.byKey(window)), const Size(320, 44));
+    expect(find.byKey(const ValueKey('compose-send')).hitTestable(), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('compose-title')));
+    await settle(tester);
+    expect(tester.getSize(find.byKey(window)), const Size(580, 620));
+    await tester.tap(find.byKey(const ValueKey('compose-large')));
+    await settle(tester);
+    expect(tester.getSize(find.byKey(window)).width, greaterThan(900));
+    await tester.tap(find.byKey(const ValueKey('compose-large')));
+    await settle(tester);
+    expect(tester.getSize(find.byKey(window)), const Size(580, 620));
     expect(find.byKey(const ValueKey('compose-from')), findsOneWidget);
-    expect(find.textContaining('Clay Example <me@example.com>'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const ValueKey('compose-from')), matching: find.textContaining('me@example.com')), findsWidgets);
     expect(find.byKey(const ValueKey('compose-send')), findsOneWidget);
     // Signature lines are in the editor document.
     expect(find.text('Cheers,', findRichText: true), findsOneWidget);
     expect(find.text('Clay', findRichText: true), findsOneWidget);
 
+    await tester.tap(find.byKey(const ValueKey('compose-subject')));
+    await settle(tester);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await settle(tester);
-    expect(find.byType(ComposePane), findsNothing);
+    expect(find.byKey(window), findsNothing);
     await teardown(tester);
   });
 
@@ -177,13 +200,13 @@ void main() {
     await settle(tester);
     container.read(composeProvider.notifier).open();
     await settle(tester);
-    expect(find.text('Draft'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('compose-title'))).data, 'Lunch plans', reason: "the window's top line is the draft's subject");
     expect((tester.widget(find.byKey(const ValueKey('compose-subject'))) as TextField).controller!.text, 'Lunch plans');
 
     await tester.tap(find.byKey(const ValueKey('compose-discard')));
     await settle(tester);
     expect(await db.latestNewDraft(), isNull);
-    expect(find.byType(ComposePane), findsNothing);
+    expect(find.byKey(const ValueKey('compose-window')), findsNothing);
     await teardown(tester);
   });
 
@@ -192,11 +215,13 @@ void main() {
     await tester.tap(find.text('Sarah Chen'));
     await settle(tester);
     expect(find.byKey(const ValueKey('reply-pill')), findsOneWidget);
-    expect(find.text('Reply to Sarah…'), findsOneWidget);
+    expect(find.text('Write to Sarah'), findsOneWidget, reason: 'the bar under a conversation starts a new email to her');
 
-    await tester.tap(find.byKey(const ValueKey('reply-pill')));
+    // R answers her newest email, in a box under the conversation.
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
     await settle(tester);
     expect(find.byType(ComposeForm), findsOneWidget);
+    expect(find.byKey(const ValueKey('compose-window')), findsNothing, reason: 'a reply is written in the page, not in the small window');
     expect(find.byKey(const ValueKey('chip-To-sarah@x.com')), findsOneWidget);
     expect(find.byKey(const ValueKey('compose-subject')), findsNothing, reason: 'a reply keeps its subject out of the way');
     await tester.tap(find.byKey(const ValueKey('compose-show-subject')));
@@ -206,7 +231,13 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('compose-formatting')));
     await settle(tester);
     expect(find.byKey(const ValueKey('format-bar')), findsOneWidget);
+    // The three dots hold "Include earlier mail" and "Discard draft".
+    await tester.tap(find.byKey(const ValueKey('compose-more')));
+    await settle(tester);
     expect(find.byKey(const ValueKey('compose-quote')), findsOneWidget);
+    expect(find.text('Discard draft'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await settle(tester);
     expect(find.byKey(const ValueKey('compose-from')), findsNothing, reason: 'single identity: no From row in the compact composer');
 
     await tester.tap(find.byKey(const ValueKey('compose-send')));
@@ -224,6 +255,16 @@ void main() {
     expect(find.textContaining('Sent to Sarah Chen'), findsOneWidget);
     final sarahRow = await db.messagesForRow('c:sarah@x.com');
     expect(sarahRow.where((x) => x.isFromMe), hasLength(1), reason: 'the Sent copy is synced back and filed under the recipient');
+
+    // "Write to Sarah" opens the small window with her name already in To.
+    await tester.tap(find.byKey(const ValueKey('reply-pill')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('compose-window')), findsOneWidget);
+    expect(find.byKey(const ValueKey('chip-To-sarah@x.com')), findsOneWidget);
+    expect(find.byKey(const ValueKey('compose-subject')), findsOneWidget, reason: 'a new email has its subject line');
+    await tester.tap(find.byKey(const ValueKey('compose-window-close')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('compose-window')), findsNothing);
     await teardown(tester);
   });
 
@@ -231,18 +272,27 @@ void main() {
     await pumpApp(tester);
     await tester.tap(find.text('Sarah Chen'));
     await settle(tester);
-    await tester.tap(find.byTooltip('Reply all (Shift+R)'));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
     await settle(tester);
+    expect(find.text('Reply all'), findsWidgets, reason: 'the box says which kind of answer it is');
     expect(find.byKey(const ValueKey('chip-To-sarah@x.com')), findsOneWidget);
     expect(find.byKey(const ValueKey('chip-To-tom@x.com')), findsOneWidget);
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.tap(find.byKey(const ValueKey('compose-close')));
     await settle(tester);
-    await tester.tap(find.byTooltip('Forward (F)'));
+    expect(find.byType(ComposeForm), findsNothing);
+    await tester.tap(find.text('Sarah Chen').first);
+    await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
     await settle(tester);
     expect(find.byKey(const ValueKey('chip-To-sarah@x.com')), findsNothing);
     expect((tester.widget(find.byKey(const ValueKey('compose-subject'))) as TextField).controller!.text, 'Fwd: Figma access');
-    expect(find.byKey(const ValueKey('compose-quote')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('compose-more')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('compose-quote')), findsNothing, reason: 'a forward always carries the email it forwards');
+    expect(find.text('Discard draft'), findsOneWidget);
     await teardown(tester);
   });
 
@@ -251,7 +301,7 @@ void main() {
     smtp.failWith = const MailTransportException('The mail server rejected the username or password.', isAuthFailure: true);
     await tester.tap(find.text('Sarah Chen'));
     await settle(tester);
-    await tester.tap(find.byKey(const ValueKey('reply-pill')));
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
     await settle(tester);
     await tester.tap(find.byKey(const ValueKey('compose-send')));
     await settle(tester);

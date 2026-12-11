@@ -21,7 +21,6 @@ import 'package:convomail/ui/screens/chats/people_list_pane.dart';
 import 'package:convomail/ui/screens/chats/thread_actions.dart';
 import 'package:convomail/ui/screens/today_screen.dart' show scheduleNow;
 import 'package:convomail/ui/shell/app_shell.dart';
-import 'package:convomail/ui/shell/split_pane.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -277,15 +276,20 @@ void main() {
       for (final id in ['needs-you', 'good-to-know', 'waiting-on', 'fyi', 'later', 'done']) {
         expect(find.byKey(ValueKey('today-$id')), findsNothing, reason: id);
       }
-      for (final title in ['NEEDS YOU', 'GOOD TO KNOW', 'WAITING ON', 'FYI', 'LATER', 'DONE']) {
-        expect(find.text(title), findsNothing, reason: title);
+      // No label of an empty card is left on the page either.
+      final page = find.byKey(const ValueKey('pc-panel'));
+      for (final title in ['Needs you', 'Good to know', 'Waiting on', 'FYI', 'Later']) {
+        expect(find.descendant(of: page, matching: find.text(title)), findsNothing, reason: title);
+      }
+      for (final id in ['needs-you', 'good-to-know', 'waiting-on', 'fyi', 'later', 'done']) {
+        expect(find.byKey(ValueKey('today-label-$id')), findsNothing, reason: id);
       }
       // A page with nothing on it says so, and says what will show.
       expect(find.descendant(of: find.byKey(const ValueKey('today-quiet')), matching: find.text('A quiet day.')), findsOneWidget);
       expect(find.textContaining('Trips, deliveries and payments show here'), findsOneWidget);
-      expect(tester.getTopLeft(find.byKey(const ValueKey('today-date'))).dy, lessThan(40), reason: 'a short page starts at the top, not in the middle');
-      // With nothing on the left, Schedule does not sit alone on the right of an empty page.
-      expect(tester.getTopLeft(find.byKey(const ValueKey('today-schedule'))).dx, closeTo(tester.getTopLeft(find.byKey(const ValueKey('today-date'))).dx, 1));
+      expect(tester.getTopLeft(find.byKey(const ValueKey('today-greeting'))).dy - tester.getTopLeft(page).dy, lessThan(40), reason: 'a short page starts at the top of its panel, not in the middle');
+      // With nothing on the left, Schedule does not sit alone on the right of an empty page: it starts where the greeting starts.
+      expect(tester.getTopLeft(find.byKey(const ValueKey('today-schedule'))).dx, closeTo(tester.getTopLeft(find.byKey(const ValueKey('today-greeting'))).dx, 24));
       await teardown(tester);
     });
 
@@ -294,14 +298,14 @@ void main() {
       await pumpApp(tester);
       expect(find.byKey(const ValueKey('today-schedule')), findsOneWidget);
       expect(tester.widget<Text>(find.byKey(const ValueKey('today-schedule-empty'))).data, 'Nothing on your calendar today.');
-      expect(find.byKey(const ValueKey('today-card-schedule')), findsNothing, reason: 'a line, not a card');
+      expect(find.byKey(const ValueKey('today-label-schedule')), findsNothing, reason: 'one gray line, not a labeled group');
       expect(find.byKey(const ValueKey('today-quiet')), findsOneWidget);
 
       final now = DateTime.now();
       final at = DateTime(now.year, now.month, now.day, 23, 30);
       final id = await db.into(db.plannerEvents).insert(PlannerEventsCompanion.insert(title: 'Call with the label', kind: 'google', startAt: Value(at), endAt: Value(at.add(const Duration(minutes: 20)))));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('today-card-schedule')), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('today-label-schedule'))).data, 'Schedule');
       expect(find.byKey(const ValueKey('today-schedule-empty')), findsNothing);
       expect(find.byKey(const ValueKey('today-quiet')), findsNothing, reason: 'not a quiet day with something on the calendar');
       final row = find.byKey(ValueKey('today-event-$id'));
@@ -316,14 +320,14 @@ void main() {
       final over = await db.into(db.plannerEvents).insert(PlannerEventsCompanion.insert(title: 'Taping in the city', kind: 'google', startAt: Value(day), endAt: Value(now.subtract(const Duration(seconds: 1)))));
       await pumpApp(tester);
       expect(find.byKey(ValueKey('today-event-$over')), findsNothing, reason: 'it is over');
-      expect(find.byKey(const ValueKey('today-card-schedule')), findsNothing);
+      expect(find.byKey(const ValueKey('today-label-schedule')), findsNothing);
       expect(tester.widget<Text>(find.byKey(const ValueKey('today-schedule-empty'))).data, 'Nothing more on your calendar today.');
       expect(find.byKey(const ValueKey('today-quiet')), findsOneWidget, reason: 'an event that is over does not keep the page from being quiet');
 
       final still = await db.into(db.plannerEvents).insert(PlannerEventsCompanion.insert(title: 'Evening interview', kind: 'google', startAt: Value(day), endAt: Value(now.add(const Duration(hours: 2)))));
       final allDay = await db.into(db.plannerEvents).insert(PlannerEventsCompanion.insert(title: 'In the city', kind: 'google', allDay: const Value(true), startAt: Value(day), endAt: Value(day.add(const Duration(days: 1)))));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('today-card-schedule')), findsOneWidget);
+      expect(find.byKey(const ValueKey('today-label-schedule')), findsOneWidget);
       expect(find.byKey(ValueKey('today-event-$still')), findsOneWidget);
       expect(find.byKey(ValueKey('today-event-$allDay')), findsOneWidget);
       expect(find.byKey(ValueKey('today-event-$over')), findsNothing);
@@ -460,12 +464,12 @@ void main() {
       got('sarah@x.com', 'Sarah Chen', 'Hello', ago(days: 2));
       await pumpApp(tester, opensOn: Destination.chats);
       double width() => tester.getSize(find.byType(PeopleListPane)).width;
-      expect(width(), 340);
+      expect(width(), 420, reason: 'the width the PC list starts at');
 
-      final handle = find.descendant(of: find.byType(SplitPane), matching: find.byWidgetPredicate((w) => w is MouseRegion && w.cursor == SystemMouseCursors.resizeLeftRight));
+      final handle = find.byKey(const ValueKey('split-handle'));
       await tester.drag(handle, const Offset(60, 0));
       await tester.pumpAndSettle();
-      expect(width(), greaterThan(360));
+      expect(width(), greaterThan(440));
       final kept = width();
       expect(settings.values['layout.middlePaneWidth'], kept.toStringAsFixed(0));
 

@@ -42,7 +42,14 @@ final allIdentitiesProvider = StreamProvider<List<Identity>>((ref) => ref.watch(
 /// (spec 4.4). Owns recipients, subject, editor, attachments, autosave, and
 /// the send flow with progress and failure feedback.
 class ComposeForm extends ConsumerStatefulWidget {
-  const ComposeForm({super.key, required this.request, required this.onClose, this.compact = false, this.fill = false, this.existingDraft, this.header});
+  const ComposeForm({super.key, required this.request, required this.onClose, this.compact = false, this.fill = false, this.existingDraft, this.header, this.onSubject, this.onPopOut});
+
+  /// Told the subject whenever it changes (the PC's writing window shows it
+  /// as its title).
+  final ValueChanged<String>? onSubject;
+
+  /// The PC's reply box: move what is written to the writing window.
+  final VoidCallback? onPopOut;
 
   final ComposeRequest request;
 
@@ -116,6 +123,7 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
     super.initState();
     _progress = ref.read(sendProgressProvider.notifier);
     _subject.addListener(_touched);
+    _subject.addListener(() => widget.onSubject?.call(_subject.text));
     unawaited(_init());
   }
 
@@ -431,6 +439,10 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
     // The phone's look: Gmail's compose page.
     final look = PhoneLook.of(context);
     final gmail = look != null;
+    // The PC in a wide window: no top bar of its own (it sits in the
+    // writing window, or in a box under an email); Send and the rest are
+    // along the bottom.
+    final pcWide = look != null && look.pc && !phone;
     final touch = ref.watch(isTouchDeviceProvider);
     // On a phone the words in the form are a size larger.
     final theme = Theme.of(context);
@@ -442,7 +454,7 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
     final progress = ref.watch(sendProgressProvider)[_token];
     final inFlight = _sending && (progress?.inFlight ?? true);
     final showQuoteToggle = _original != null && _kind != 'forward';
-    final subjectVisible = gmail || !_kind.startsWith('reply') || _showSubject || !widget.compact;
+    final subjectVisible = (gmail && !pcWide) || !_kind.startsWith('reply') || _showSubject || !widget.compact;
 
     final people = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -457,7 +469,15 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
           },
           // On a phone there is no room for two word links beside a name:
           // one small arrow opens Cc, Bcc and the subject together.
-          trailing: phone
+          trailing: pcWide
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (!_showCcBcc) _fieldLink('Cc Bcc', () => setState(() => _showCcBcc = true), scheme, text, key: const ValueKey('compose-show-more')),
+                    if (!subjectVisible) _fieldLink('Subject', () => setState(() => _showSubject = true), scheme, text, key: const ValueKey('compose-show-subject')),
+                  ],
+                )
+              : phone
               ? (_showCcBcc && subjectVisible
                   ? null
                   : IconButton(
@@ -575,7 +595,7 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
     Widget fields = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (gmail || identities.length > 1 || !widget.compact) _fromRow(identities, scheme, text),
+        if ((gmail && !(pcWide && widget.compact)) || identities.length > 1 || !widget.compact) _fromRow(identities, scheme, text),
         if (folded) ...[
           _foldedPeople(scheme, text),
           _line(scheme),
@@ -602,7 +622,43 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (gmail) ...[
+        if (pcWide) ...[
+          ?widget.header,
+          // A reply: the arrow switches between Reply, Reply all and Forward.
+          if (widget.compact && _original != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 4, 0),
+              child: Row(
+                children: [
+                  PopupMenuButton<String>(
+                    key: const ValueKey('compose-kind'),
+                    tooltip: 'Reply, Reply all or Forward',
+                    onSelected: _switchKind,
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'reply', child: MenuLine(Icons.reply_rounded, 'Reply')),
+                      PopupMenuItem(value: 'replyAll', child: MenuLine(Icons.reply_all_rounded, 'Reply all')),
+                      PopupMenuItem(value: 'forward', child: MenuLine(Icons.forward_rounded, 'Forward')),
+                    ],
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(8, 6, 2, 6),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          AppIcon(switch (_kind) { 'forward' => Icons.forward_rounded, 'replyAll' => Icons.reply_all_rounded, _ => Icons.reply_rounded }, size: 20, color: scheme.onSurfaceVariant),
+                          const SizedBox(width: 8),
+                          Text(switch (_kind) { 'forward' => 'Forward', 'replyAll' => 'Reply all', _ => 'Reply' }, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: scheme.onSurface)),
+                          AppIcon(Icons.arrow_drop_down_rounded, size: 20, color: scheme.onSurfaceVariant),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  if (widget.onPopOut != null) IconButton(key: const ValueKey('compose-pop-out'), tooltip: 'Open in the writing window', visualDensity: VisualDensity.compact, icon: AppIcon(Icons.open_in_new_rounded, size: 18, color: scheme.onSurfaceVariant), onPressed: widget.onPopOut),
+                  IconButton(key: const ValueKey('compose-close'), tooltip: 'Close (Esc)', visualDensity: VisualDensity.compact, icon: AppIcon(Icons.close_rounded, size: 18, color: scheme.onSurfaceVariant), onPressed: _close),
+                ],
+              ),
+            ),
+        ] else if (gmail) ...[
           // Gmail's top bar: back, then attach, send and the three dots.
           PhoneAppBar(
             onBack: _close,
@@ -690,8 +746,8 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
         ),
         if (widget.compact && !widget.fill)
           ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 180, maxHeight: 340),
-            child: SizedBox(height: 260, child: editor),
+            constraints: const BoxConstraints(minHeight: 150, maxHeight: 340),
+            child: SizedBox(height: pcWide ? 170 : 260, child: editor),
           )
         else
           Expanded(child: editor),
@@ -778,7 +834,7 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
             ),
           ),
         // On the phone Send and the rest are in the top bar.
-        if (!gmail)
+        if (!gmail || pcWide)
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
           child: inFlight
@@ -804,6 +860,8 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                    // On the PC the letter A comes after the paperclip and the picture.
+                    if (!pcWide)
                     _barButton(
                       key: const ValueKey('compose-formatting'),
                       icon: Icons.text_format_rounded,
@@ -835,7 +893,15 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
                         }
                       },
                     ),
-                    if (showQuoteToggle)
+                    if (pcWide)
+                    _barButton(
+                      key: const ValueKey('compose-formatting'),
+                      icon: Icons.text_format_rounded,
+                      tooltip: _formatting ? 'Hide formatting' : 'Formatting',
+                      selected: _formatting,
+                      onPressed: () => setState(() => _formatting = !_formatting),
+                    ),
+                    if (showQuoteToggle && !pcWide)
                       _barButton(
                         key: const ValueKey('compose-quote'),
                         icon: Icons.notes_rounded,
@@ -850,6 +916,30 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
                         ),
                       ),
                     ),
+                    // The PC's three dots hold what does not fit along the row.
+                    if (pcWide)
+                      PopupMenuButton<String>(
+                        key: const ValueKey('compose-more'),
+                        tooltip: 'More',
+                        icon: const AppIcon(Icons.more_vert_rounded),
+                        onSelected: (v) {
+                          if (v == 'quote') {
+                            setState(() => _includeQuote = !_includeQuote);
+                            _touched();
+                          } else {
+                            _discard();
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          if (showQuoteToggle)
+                            PopupMenuItem(
+                              key: const ValueKey('compose-quote'),
+                              value: 'quote',
+                              child: Row(children: [const Expanded(child: MenuLine(Icons.notes_rounded, 'Include earlier mail')), if (_includeQuote) const AppIcon(Icons.check_rounded, size: 18)]),
+                            ),
+                          const PopupMenuItem(key: ValueKey('compose-discard-line'), value: 'discard', child: MenuLine(Icons.delete_outline_rounded, 'Discard draft')),
+                        ],
+                      ),
                     _barButton(key: const ValueKey('compose-discard'), icon: Icons.delete_outline_rounded, tooltip: 'Discard draft', onPressed: _discard),
                   ],
                 ),

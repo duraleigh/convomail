@@ -8,6 +8,7 @@ import '../../app/settings.dart';
 import '../shell/split_pane.dart';
 import '../theme/phone_theme.dart';
 import '../theme/tokens.dart';
+import '../widgets/empty_state.dart';
 import 'chats/compose/compose_pane.dart';
 import 'chats/conversation_pane.dart';
 import 'chats/people_list_pane.dart';
@@ -19,8 +20,10 @@ class ChatsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final compose = ref.watch(composeProvider);
     final compact = isCompactLayout(context, ref);
+    // On the PC a new email is written in its own small window, over the
+    // page (see PcComposeWindow), unless the window is too narrow for that.
+    final compose = (PhoneLook.of(context)?.pc ?? false) && !compact ? null : ref.watch(composeProvider);
     return SplitPane(
       // On a phone: the list of people, then one conversation (or a new message).
       compact: compact,
@@ -44,7 +47,25 @@ class ChatsScreen extends ConsumerWidget {
       maxLeft: AppLayout.middlePaneMax,
       minRight: AppLayout.rightPaneMin,
       left: const PeopleListPane(),
-      right: compose == null ? const ConversationPane() : ComposePane(request: compose),
+      right: compose != null
+          ? ComposePane(request: compose)
+          : (PhoneLook.of(context)?.pc ?? false) && !compact && ref.watch(multiSelectProvider).isNotEmpty
+              ? _Picked(count: ref.watch(multiSelectProvider).length)
+              : const ConversationPane(),
     );
   }
+}
+
+/// Beside the list on the PC while several lines are picked.
+class _Picked extends StatelessWidget {
+  const _Picked({required this.count});
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => EmptyState(
+        key: const ValueKey('picked-pane'),
+        icon: Icons.people_alt_outlined,
+        title: count == 1 ? '1 person picked' : '$count people picked',
+        message: 'Move them, merge them into one person, mark their mail read, or archive it.',
+      );
 }

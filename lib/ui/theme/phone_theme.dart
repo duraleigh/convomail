@@ -42,7 +42,55 @@ class WallColors extends Notifier<Map<String, int>?> {
 /// tinted page, the rows that sit on it, the search bar and the bottom bar.
 @immutable
 class PhoneLook extends ThemeExtension<PhoneLook> {
-  const PhoneLook({required this.page, required this.row, required this.rowRead, required this.search, required this.bar, required this.menu});
+  const PhoneLook({
+    required this.page,
+    required this.row,
+    required this.rowRead,
+    required this.search,
+    required this.bar,
+    required this.menu,
+    this.pc = false,
+    this.glass = false,
+    this.chrome = const Color(0x00000000),
+    this.panel = const Color(0x00000000),
+    this.card = const Color(0x00000000),
+    this.tone = const Color(0x00000000),
+    this.line = const Color(0x00000000),
+    this.inset = const Color(0x00000000),
+    this.cover = const Color(0x00000000),
+  });
+
+  /// The PC wears this look too, in a wide window: search on top, the pages
+  /// down the left, a list beside the open email. The fields below are the
+  /// PC's own.
+  final bool pc;
+
+  /// Windows' "Transparency effects" is on: the top row and the left list
+  /// are see-through (acrylic), the pages sit on a nearly solid panel (as
+  /// Mica), and boxes on it are thin see-through layers.
+  final bool glass;
+
+  /// The tint over the top row and the left list.
+  final Color chrome;
+
+  /// The panel every page sits on.
+  final Color panel;
+
+  /// A solid box: pop-ups and the writing window.
+  final Color card;
+
+  /// A soft fill: a line under the pointer, a tonal button.
+  final Color tone;
+
+  /// A hairline.
+  final Color line;
+
+  /// The open email inside a conversation.
+  final Color inset;
+
+  /// A solid color close to the panel's, for the few things that must hide
+  /// what scrolls under them.
+  final Color cover;
 
   /// The page behind every list.
   final Color page;
@@ -90,8 +138,8 @@ abstract final class PhoneTheme {
   /// The blue Gmail wears on a phone with no wallpaper colors.
   static const Color _standard = Color(0xFF0B57D0);
 
-  static ThemeData light(Map<String, int>? wall) => _build(scheme(wall, Brightness.light));
-  static ThemeData dark(Map<String, int>? wall) => _build(scheme(wall, Brightness.dark));
+  static ThemeData light(Map<String, int>? wall) => build(scheme(wall, Brightness.light));
+  static ThemeData dark(Map<String, int>? wall) => build(scheme(wall, Brightness.dark));
 
   /// The color roles for [brightness]: the phone's own when it gives them
   /// (Android 14 and later), picked from its five color ranges when it
@@ -196,8 +244,8 @@ abstract final class PhoneTheme {
     );
   }
 
-  static ThemeData _build(ColorScheme s) {
-    final look = PhoneLook.from(s);
+  static ThemeData build(ColorScheme s, {PhoneLook? pc}) {
+    final look = pc ?? PhoneLook.from(s);
     final dark = s.brightness == Brightness.dark;
     final base = ThemeData(
       useMaterial3: true,
@@ -359,7 +407,7 @@ abstract final class PhoneTheme {
         style: MenuStyle(backgroundColor: WidgetStatePropertyAll(look.menu), surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent), shape: WidgetStatePropertyAll(round(16)), elevation: const WidgetStatePropertyAll(3)),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: s.surfaceContainerHigh,
+        backgroundColor: pc?.card ?? s.surfaceContainerHigh,
         surfaceTintColor: Colors.transparent,
         shape: round(28),
         titleTextStyle: text.headlineSmall,

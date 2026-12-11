@@ -412,7 +412,7 @@ class _PeopleListPaneState extends ConsumerState<PeopleListPane> {
           backIcon: Icons.close_rounded,
           backTooltip: 'Clear selection',
           onBack: () => ref.read(multiSelectProvider.notifier).clear(),
-          title: '${picked.length}',
+          title: (PhoneLook.of(context)?.pc ?? false) ? '${picked.length} picked' : '${picked.length}',
           actions: [
             if (mode != InboxMode.people) act('bulk-move-chats', 'Move to Chats', Icons.chat_bubble_outline_rounded, BulkAction.moveToChats),
             if (mode != InboxMode.feed) act('bulk-move-feed', 'Move to Feed', Icons.rss_feed_rounded, BulkAction.moveToFeed),
@@ -436,8 +436,11 @@ class _PeopleListPaneState extends ConsumerState<PeopleListPane> {
           showCheckmark: false,
           onSelected: (_) => ref.read(peopleFilterProvider.notifier).select(f == filter ? PeopleFilter.all : f),
         );
+    final pcTop = PhoneLook.of(context)?.pc ?? false;
+    // On the PC the line says how many, and the chips open under it.
+    final title = !pcTop || list.isEmpty ? name : '$name · ${list.length} ${mode == InboxMode.people && filter != PeopleFilter.sent ? (list.length == 1 ? 'person' : 'people') : (list.length == 1 ? 'sender' : 'senders')}';
     return [
-      if (shown)
+      if (shown && !pcTop)
         Padding(
           key: const ValueKey('filter-chips'),
           padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
@@ -470,7 +473,7 @@ class _PeopleListPaneState extends ConsumerState<PeopleListPane> {
           ),
         ),
       PhoneBand(
-        current == null ? name : '$name · ${current.email}',
+        current == null ? title : '$title · ${current.email}',
         trailing: InkWell(
           key: const ValueKey('filter-menu'),
           borderRadius: BorderRadius.circular(16),
@@ -488,6 +491,38 @@ class _PeopleListPaneState extends ConsumerState<PeopleListPane> {
           ),
         ),
       ),
+      if (shown && pcTop)
+        Padding(
+          key: const ValueKey('filter-chips'),
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+          child: Wrap(
+            spacing: 8,
+            children: [
+              PopupMenuButton<PeopleSort>(
+                key: const ValueKey('chip-sort'),
+                tooltip: 'Order',
+                onSelected: (v) => ref.read(peopleSortProvider.notifier).select(v),
+                itemBuilder: (context) => [
+                  for (final v in PeopleSort.values)
+                    PopupMenuItem(
+                      key: ValueKey('menu-$v'),
+                      value: v,
+                      child: Row(children: [Expanded(child: Text(_sortLabels[v]!)), if (v == sort) AppIcon(Icons.check_rounded, size: 20, color: scheme.primary)]),
+                    ),
+                ],
+                child: IgnorePointer(
+                  child: ChoiceChip(
+                    label: Row(mainAxisSize: MainAxisSize.min, children: [Text(_sortLabels[sort]!), const SizedBox(width: 2), const AppIcon(Icons.arrow_drop_down_rounded, size: 18)]),
+                    selected: true,
+                    showCheckmark: false,
+                    onSelected: (_) {},
+                  ),
+                ),
+              ),
+              for (final f in PeopleFilter.values) chip(f),
+            ],
+          ),
+        ),
     ];
   }
 
@@ -496,6 +531,7 @@ class _PeopleListPaneState extends ConsumerState<PeopleListPane> {
     final text = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final phone = PhoneLook.of(context) != null;
+    final pcLook = PhoneLook.of(context)?.pc ?? false;
     final mode = ref.watch(inboxModeProvider);
     final filter = ref.watch(peopleFilterProvider);
     final sort = ref.watch(peopleSortProvider).value ?? PeopleSort.newest;
@@ -689,7 +725,9 @@ class _PeopleListPaneState extends ConsumerState<PeopleListPane> {
                         first: i == 1,
                         last: i == list.length,
                         read: row.unread == 0,
-                        picked: picked.contains(row.rowKey),
+                        // On the PC the open conversation's line sits in the pill color.
+                        picked: picked.contains(row.rowKey) || (pcLook && row.rowKey == selected),
+                        keepShape: pcLook && !picked.contains(row.rowKey),
                         child: PersonRow(
                           row: row,
                           liveCode: mode.isFeeds ? liveCodes['c:${row.identityKey}'] : null,

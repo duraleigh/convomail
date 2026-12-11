@@ -18,7 +18,10 @@ class EmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    if (PhoneLook.of(context) != null) return PhoneQuiet(icon: icon, title: title, message: message, action: action);
+    final look = PhoneLook.of(context);
+    // On the PC it sits in the middle of its pane.
+    if (look != null && look.pc) return Center(child: PhoneQuiet(icon: icon, title: title, message: message, action: action, top: 24));
+    if (look != null) return PhoneQuiet(icon: icon, title: title, message: message, action: action);
     return Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 360),

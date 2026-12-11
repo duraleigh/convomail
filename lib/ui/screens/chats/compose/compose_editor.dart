@@ -436,7 +436,7 @@ class _ComposeEditorState extends State<ComposeEditor> {
             textStyleConfiguration: words,
           )
         : EditorStyle.desktop(
-            padding: const EdgeInsets.fromLTRB(4, 8, 4, 12),
+            padding: look != null ? const EdgeInsets.fromLTRB(16, 12, 16, 12) : const EdgeInsets.fromLTRB(4, 8, 4, 12),
             cursorColor: scheme.primary,
             selectionColor: scheme.primary.withValues(alpha: 0.22),
             textStyleConfiguration: words,
@@ -447,7 +447,11 @@ class _ComposeEditorState extends State<ComposeEditor> {
       editorStyle: style,
       autoFocus: widget.autoFocus,
       focusNode: widget.focusNode,
-      blockComponentBuilders: standardBlockComponentBuilderMap,
+      // In the new look "Compose email" is the one hint; the editor's own
+      // ("Enter a / to insert a block") stays out of its way.
+      blockComponentBuilders: look == null
+          ? standardBlockComponentBuilderMap
+          : {...standardBlockComponentBuilderMap, ParagraphBlockKeys.type: ParagraphBlockComponentBuilder(showPlaceholder: (_, _) => false)},
       characterShortcutEvents: standardCharacterShortcutEvents,
       commandShortcutEvents: _commands,
     );

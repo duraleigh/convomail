@@ -48,28 +48,32 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Chats'), findsWidgets);
-    expect(find.text('Précis'), findsOneWidget, reason: 'named on the rail only, not again on the page');
+    expect(find.text('Précis'), findsNWidgets(2), reason: 'the name in the top row and the place in the left list; not again on the page');
     expect(find.text('Focus'), findsOneWidget);
     expect(find.text('Feed'), findsOneWidget);
     expect(find.text('Noise'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);
     expect(find.byType(FloatingActionButton), findsOneWidget);
-    expect(find.text('Search people and mail'), findsNothing, reason: 'no search box until asked for');
-    await tester.tap(find.byKey(const ValueKey('search-button')));
-    await tester.pumpAndSettle();
-    expect(find.text('Search people and mail'), findsOneWidget, reason: 'the search icon opens the bar');
-    await tester.tap(find.byKey(const ValueKey('top-search-close')));
-    await tester.pumpAndSettle();
-    expect(find.text('Search people and mail'), findsNothing);
-    // Ctrl+F opens it too, ready to type; Esc closes it.
+    expect(find.text('Search in mail'), findsOneWidget, reason: 'the search bar is always in the top row');
+    bool typing() => tester.widget<TextField>(find.byKey(const ValueKey('pc-search-field'))).focusNode!.hasFocus;
+    expect(typing(), isFalse);
+    // Ctrl+F puts the cursor in it; Esc takes it out.
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
-    expect(find.text('Search people and mail'), findsOneWidget);
+    expect(typing(), isTrue);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
-    expect(find.text('Search people and mail'), findsNothing);
+    expect(typing(), isFalse);
+    // The window has no title bar: the three lines fold the left list.
+    expect(tester.getSize(find.byKey(const ValueKey('pc-side'))).width, 232);
+    await tester.tap(find.byKey(const ValueKey('pc-fold')));
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byKey(const ValueKey('pc-side'))).width, 80);
+    expect(find.text('Focus'), findsNothing, reason: 'folded, the list shows pictures only');
+    await tester.tap(find.byKey(const ValueKey('pc-fold')));
+    await tester.pumpAndSettle();
     expect(find.text('Pick a person'), findsOneWidget);
     await _teardown(tester);
   });
@@ -82,7 +86,7 @@ void main() {
     await tester.pumpWidget(_app(InMemorySettingsStore()));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Précis').first);
+    await tester.tap(find.byKey(const ValueKey('side-today')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('today-greeting')), findsOneWidget);
     expect(find.byKey(const ValueKey('today-needs-you')), findsNothing, reason: 'Needs you has nothing until the assistant is on, and an empty card is not drawn');
@@ -146,11 +150,11 @@ void main() {
     await tester.tap(find.text('Noise').first);
     await tester.pumpAndSettle();
     expect(find.text('Nothing in Noise'), findsOneWidget);
-    await tester.tap(find.text('Précis').first);
+    await tester.tap(find.byKey(const ValueKey('side-today')));
     await tester.pumpAndSettle();
     // With no mail, only Schedule shows: a card with nothing in it is not drawn.
-    expect(find.text('SCHEDULE'), findsOneWidget);
-    for (final empty in ['NEEDS YOU', 'GOOD TO KNOW', 'WAITING ON', 'FYI', 'LATER', 'DONE']) {
+    expect(find.text('Schedule'), findsOneWidget);
+    for (final empty in ['Needs you', 'Good to know', 'Waiting on', 'FYI', 'Later']) {
       expect(find.text(empty), findsNothing, reason: empty);
     }
     await tester.tap(find.text('Focus').first);

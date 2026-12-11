@@ -12,6 +12,7 @@ import '../../store/database.dart';
 import '../../sync/attachment_service.dart';
 import '../phone/phone_parts.dart';
 import '../shell/compact_shell.dart' show PhoneTopRow;
+import '../theme/phone_theme.dart';
 import '../theme/tokens.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/empty_state.dart';
@@ -229,8 +230,10 @@ class _AttachmentsScreenState extends ConsumerState<AttachmentsScreen> {
       );
     } else if (_grid) {
       body = GridView.builder(
-        padding: const EdgeInsets.all(12),
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 190, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.86),
+        padding: PhoneLook.of(context)?.pc == true ? const EdgeInsets.fromLTRB(8, 0, 0, 16) : const EdgeInsets.all(12),
+        gridDelegate: PhoneLook.of(context)?.pc == true
+            ? const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 210, mainAxisSpacing: 2, crossAxisSpacing: 2, childAspectRatio: 1.24)
+            : const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 190, mainAxisSpacing: 10, crossAxisSpacing: 10, childAspectRatio: 0.86),
         itemCount: files.length,
         itemBuilder: (context, i) => _Tile(file: files[i], onOpenEmail: () => _openEmail(files[i])),
       );
@@ -238,7 +241,7 @@ class _AttachmentsScreenState extends ConsumerState<AttachmentsScreen> {
       body = ListView.builder(
         padding: const EdgeInsets.symmetric(vertical: 4),
         itemCount: files.length,
-        itemBuilder: (context, i) => _Row(file: files[i], onOpenEmail: () => _openEmail(files[i]), phone: compact, first: i == 0, last: i == files.length - 1),
+        itemBuilder: (context, i) => _Row(file: files[i], onOpenEmail: () => _openEmail(files[i]), phone: compact || PhoneLook.of(context) != null, first: i == 0, last: i == files.length - 1),
       );
     }
 
@@ -329,6 +332,99 @@ class _AttachmentsScreenState extends ConsumerState<AttachmentsScreen> {
       );
     }
 
+    final look = PhoneLook.of(context);
+    if (look != null && look.pc) {
+      // The PC: the page's name and how many on one grey line, with the
+      // order at its right; chips to keep one kind; then the files as
+      // tiles, on the whole width.
+      Widget kindChip(FileKind k) => Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: ChoiceChip(key: ValueKey('attachments-kind-${k.name}'), label: Text(k == FileKind.all ? 'All' : k.label), selected: _kind == k, showCheckmark: false, onSelected: (_) => setState(() => _kind = k)),
+          );
+      Widget sourceChip(FileSource src, String label) => Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: FilterChip(key: ValueKey('attachments-source-${src.name}'), label: Text(label), selected: _source == src, onSelected: (on) => setState(() => _source = on ? src : FileSource.all)),
+          );
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(6, 6, 16, 0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PhoneBand(
+              all == null ? 'Attachments' : 'Attachments · ${files.length == 1 ? '1 file' : '${files.length} files'}',
+              textKey: const ValueKey('attachments-count'),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 300,
+                    height: 36,
+                    child: TextField(
+                      key: const ValueKey('attachments-search'),
+                      controller: _search,
+                      onChanged: (_) => setState(() {}),
+                      style: TextStyle(fontSize: 14, color: scheme.onSurface),
+                      decoration: InputDecoration(
+                        isDense: true,
+                        filled: true,
+                        fillColor: look.search,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                        prefixIcon: AppIcon(Icons.search_rounded, size: 18, color: scheme.onSurfaceVariant),
+                        prefixIconConstraints: const BoxConstraints(minWidth: 40),
+                        hintText: 'Find a file by name, sender or subject',
+                        hintStyle: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+                        suffixIcon: _search.text.isEmpty ? null : IconButton(tooltip: 'Clear', visualDensity: VisualDensity.compact, icon: const AppIcon(Icons.close_rounded, size: 16), onPressed: () => setState(_search.clear)),
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
+                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none),
+                        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: BorderSide(color: scheme.primary, width: 2)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  PopupMenuButton<FileOrder>(
+                    key: const ValueKey('attachments-order'),
+                    tooltip: 'Order',
+                    onSelected: (o) => setState(() => _order = o),
+                    itemBuilder: (_) => [for (final o in FileOrder.values) CheckedPopupMenuItem(value: o, checked: o == _order, child: Text(o.label))],
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [Text(_order.label, style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)), AppIcon(Icons.arrow_drop_down_rounded, size: 20, color: scheme.onSurfaceVariant)]),
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('attachments-view'),
+                    tooltip: _grid ? 'Show as a list' : 'Show as tiles',
+                    visualDensity: VisualDensity.compact,
+                    icon: AppIcon(_grid ? Icons.view_list_rounded : Icons.grid_view_rounded, size: 20, color: scheme.onSurfaceVariant),
+                    onPressed: () => setState(() => _grid = !_grid),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(
+              height: 46,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(10, 2, 10, 10),
+                children: [
+                  for (final k in FileKind.values) kindChip(k),
+                  const SizedBox(width: 8),
+                  sourceChip(FileSource.chats, 'From people only'),
+                  sourceChip(FileSource.feed, 'From Feed only'),
+                  FilterChip(
+                    key: const ValueKey('attachments-hide-decoration'),
+                    label: Text(hidden == 0 ? 'Hide logos and signature pictures' : 'Hide logos and signature pictures ($hidden)'),
+                    selected: _hideDecoration,
+                    onSelected: (v) => setState(() => _hideDecoration = v),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(child: body),
+          ],
+        ),
+      );
+    }
     return Padding(
       padding: EdgeInsets.fromLTRB(compact ? 8 : 12, 8, compact ? 8 : 12, compact ? 0 : 12),
       child: Column(
@@ -443,6 +539,51 @@ class _Tile extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     final a = file.attachment;
     final downloading = ref.watch(attachmentDownloadsProvider).contains(a.id);
+    final look = PhoneLook.of(context);
+    if (look != null && look.pc) {
+      // The PC's tile: the picture of the file in a rounded box, its name
+      // and who sent it under that.
+      return Tooltip(
+        message: '${a.fileName}\n${file.senderLabel} · ${formatFileSize(a.size)} · ${relativeTime(file.date)}',
+        waitDuration: const Duration(milliseconds: 600),
+        child: Material(
+          key: ValueKey('attachment-${a.id}'),
+          color: look.row,
+          borderRadius: BorderRadius.circular(4),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: downloading ? null : () => openAttachment(context, ref, a),
+            onLongPress: onOpenEmail,
+            onSecondaryTap: onOpenEmail,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          ColoredBox(color: look.tone),
+                          // Sized by the shorter side, so the picture of the kind of file fits the box.
+                          LayoutBuilder(builder: (context, c) => AttachmentThumb(attachment: a, size: c.biggest.shortestSide, radius: 0)),
+                          if (downloading) const Center(child: SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(a.fileName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: scheme.onSurface)),
+                  Text('${file.senderLabel} · ${relativeTime(file.date)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant)),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return Tooltip(
       message: '${a.fileName}\n${file.senderLabel} · ${formatFileSize(a.size)} · ${relativeTime(file.date)}',
       child: Material(

@@ -8,10 +8,10 @@ import 'package:convomail/store/people_queries.dart';
 import 'package:convomail/store/settings_store.dart';
 import 'package:convomail/store/sync_queries.dart';
 import 'package:convomail/sync/classification_service.dart';
+import 'package:convomail/ui/phone/phone_parts.dart';
 import 'package:convomail/ui/screens/chats/html_body_view.dart';
 import 'package:convomail/ui/screens/chats/person_row.dart';
 import 'package:convomail/ui/shell/app_shell.dart';
-import 'package:convomail/ui/widgets/tonal_avatar.dart';
 import 'package:drift/drift.dart' show InsertMode, Value;
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/material.dart';
@@ -86,8 +86,9 @@ void main() {
 
     expect(find.text('Sarah Chen'), findsOneWidget);
     expect(find.text('Tom Andersen'), findsOneWidget);
-    expect(find.text('Figma access'), findsNothing, reason: 'rows show the sender only, no message text');
-    expect(find.widgetWithText(CountBadge, '2'), findsOneWidget);
+    expect(find.text('Figma access'), findsOneWidget, reason: 'a line shows who, then the newest subject');
+    expect(find.widgetWithText(PhoneCount, '2'), findsOneWidget);
+    expect(find.text('Chats · 2 people'), findsOneWidget);
     // Sarah (2h ago) sorts above Tom (yesterday).
     expect(tester.getTopLeft(find.text('Sarah Chen')).dy, lessThan(tester.getTopLeft(find.text('Tom Andersen')).dy));
 
@@ -96,7 +97,9 @@ void main() {
     final container = ProviderScope.containerOf(tester.element(find.byType(AppShell)));
     expect(container.read(selectedRowProvider), 'c:tom@x.com');
     expect(find.text('Slides'), findsWidgets);
-    expect(find.text('1 message'), findsOneWidget);
+    expect(find.textContaining('1 message'), findsOneWidget);
+    // The open conversation's line sits in the pill color.
+    expect(tester.widget<PhoneSegItem>(find.ancestor(of: find.byKey(const ValueKey('row-name-c:tom@x.com')), matching: find.byType(PhoneSegItem))).picked, isTrue);
     await teardown(tester);
   });
 
@@ -134,18 +137,18 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('filter-menu')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Unread').last);
+    await tester.tap(find.byKey(const ValueKey('chip-unread')));
     await tester.pumpAndSettle();
     expect(find.text('Sarah Chen'), findsOneWidget);
     expect(find.text('Tom Andersen'), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('filter-menu')));
+    await tester.tap(find.byKey(const ValueKey('chip-all')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('All').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('search-button')));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(SearchBar), 'tom');
+    expect(find.text('Tom Andersen'), findsOneWidget);
+    // The search bar in the top row: Enter shows every result.
+    await tester.tap(find.byKey(const ValueKey('pc-search-field')));
+    await tester.enterText(find.byKey(const ValueKey('pc-search-field')), 'tom');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
     // Search mode (M6): Tom appears as a People match and as the sender of
@@ -155,7 +158,7 @@ void main() {
     await teardown(tester);
   });
 
-  testWidgets('hover reveals actions; Mark all as read clears the badge', (tester) async {
+  testWidgets('a right-click on a line opens its menu; Mark all as read clears the count', (tester) async {
     tester.view.physicalSize = const Size(1400, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -163,23 +166,17 @@ void main() {
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
 
-    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await gesture.addPointer(location: Offset.zero);
-    addTearDown(gesture.removePointer);
-    await gesture.moveTo(tester.getCenter(find.text('Sarah Chen')));
+    expect(find.text('Mark all as read'), findsNothing);
+    await tester.tap(find.text('Sarah Chen'), buttons: kSecondaryButton);
     await tester.pumpAndSettle();
-    expect(find.byTooltip('Mark all as read'), findsNothing, reason: 'one button on hover, not all of them');
-    await gesture.moveTo(tester.getCenter(find.byKey(const ValueKey('row-more-c:sarah@x.com'))));
+    for (final line in ['Archive all', 'Mark all as read', 'Pin', 'Edit name and subtitle…', 'Move to Feed', 'Move to Noise']) {
+      expect(find.text(line), findsOneWidget, reason: line);
+    }
+    final container = ProviderScope.containerOf(tester.element(find.byType(AppShell)));
+    expect(container.read(selectedRowProvider), isNull, reason: 'a right-click does not open the conversation');
+    await tester.tap(find.text('Mark all as read'));
     await tester.pumpAndSettle();
-    // Across to the strip above; it stays open on the way.
-    await gesture.moveTo(tester.getCenter(find.byTooltip('Mark all as read')));
-    await tester.pumpAndSettle();
-    expect(find.byTooltip('Mark all as read'), findsOneWidget);
-    await tester.tap(find.byTooltip('Mark all as read'));
-    await tester.pumpAndSettle();
-    await gesture.moveTo(Offset.zero);
-    await tester.pumpAndSettle();
-    expect(find.widgetWithText(CountBadge, '2'), findsNothing);
+    expect(find.widgetWithText(PhoneCount, '2'), findsNothing);
     await teardown(tester);
   });
 
@@ -200,8 +197,9 @@ void main() {
     await tester.tap(find.text('Tom Andersen'));
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
-    expect(find.text('2 selected'), findsOneWidget);
-    expect(find.byKey(const ValueKey('row-check-c:sarah@x.com')), findsOneWidget, reason: 'checkboxes show while picking');
+    expect(find.text('2 picked'), findsOneWidget);
+    expect(find.text('2 people picked'), findsOneWidget, reason: 'beside the list, in place of a conversation');
+    expect(find.byKey(const ValueKey('row-check-c:sarah@x.com')), findsOneWidget, reason: 'a check stands in for the round picture');
     final container = ProviderScope.containerOf(tester.element(find.byType(AppShell)));
     expect(container.read(selectedRowProvider), isNull, reason: 'picking does not open a conversation');
 
@@ -236,11 +234,11 @@ void main() {
     await tester.tap(find.text('Tom Andersen').first);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
     await tester.pumpAndSettle();
-    expect(find.text('2 selected'), findsOneWidget);
+    expect(find.text('2 picked'), findsOneWidget);
 
     await tester.tap(find.text('Tom Andersen').first);
     await tester.pumpAndSettle();
-    expect(find.text('1 selected'), findsOneWidget);
+    expect(find.text('1 picked'), findsOneWidget);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
@@ -278,11 +276,11 @@ void main() {
 
     await tester.tap(find.text('Ann Lee'));
     await tester.pumpAndSettle();
-    expect(find.text('3 selected'), findsOneWidget);
+    expect(find.text('3 picked'), findsOneWidget);
     expect(find.text('Select all 5 chats?'), findsOneWidget);
     await tester.tap(find.text('Select all'));
     await tester.pumpAndSettle();
-    expect(find.text('5 selected'), findsOneWidget);
+    expect(find.text('5 picked'), findsOneWidget);
 
     // Cleared, the offer goes with it; picking again offers again.
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -299,10 +297,10 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
-    expect(find.text('2 selected'), findsOneWidget);
+    expect(find.text('2 picked'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('bulk-read')));
     await tester.pumpAndSettle();
-    expect(find.byType(CountBadge), findsNothing);
+    expect(find.byType(PhoneCount), findsNothing);
     expect(find.byKey(const ValueKey('selection-bar')), findsNothing);
     await teardown(tester);
   });
@@ -323,6 +321,9 @@ void main() {
   testWidgets('the tune menu sorts the list, and the choice survives a restart', (tester) async {
     await pumpList(tester);
     await tester.tap(find.byKey(const ValueKey('filter-menu')));
+    await tester.pumpAndSettle();
+    // The first chip holds the four ways to sort.
+    await tester.tap(find.byKey(const ValueKey('chip-sort')));
     await tester.pumpAndSettle();
     expect(find.text('Name A to Z'), findsOneWidget);
     await tester.tap(find.text('Name Z to A'));
@@ -351,9 +352,10 @@ void main() {
     await db.refreshDirtyRows();
     await pumpList(tester);
 
-    await tester.tap(find.byKey(const ValueKey('search-button')));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(SearchBar), 'sarah');
+    await tester.tap(find.byKey(const ValueKey('pc-search-field')));
+    await tester.enterText(find.byKey(const ValueKey('pc-search-field')), 'sarah');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
     final results = find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('search-person-'));
     expect(results, findsNWidgets(2));
@@ -363,7 +365,7 @@ void main() {
     await tester.tap(results.at(1));
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
-    expect(find.text('2 selected'), findsOneWidget);
+    expect(find.text('2 picked'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('bulk-merge')));
     await tester.pumpAndSettle();
@@ -472,14 +474,8 @@ void main() {
     });
   });
 
-  testWidgets('hover actions never cover or move the name, and leave the row height alone', (tester) async {
-    await db.setContactLabel('sarah@x.com', 'A Rather Long Sender Name That Fills The Row');
-    tester.view.physicalSize = const Size(1400, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(app());
-    await tester.pumpAndSettle();
-
+  testWidgets('pointing at a line moves nothing and changes no height', (tester) async {
+    await pumpList(tester);
     final name = find.byKey(const ValueKey('row-name-c:sarah@x.com'));
     final before = tester.getRect(name);
     final rowBefore = tester.getRect(find.ancestor(of: name, matching: find.byType(PersonRow)));
@@ -488,35 +484,19 @@ void main() {
     addTearDown(gesture.removePointer);
     await gesture.moveTo(tester.getCenter(name));
     await tester.pumpAndSettle();
-    expect(tester.getRect(name), before, reason: 'hovering the row moves nothing');
-    final more = find.byKey(const ValueKey('row-more-c:sarah@x.com'));
-    expect(more, findsOneWidget);
-    expect(tester.getRect(more).overlaps(before), isFalse);
-    await gesture.moveTo(tester.getCenter(more));
-    await tester.pumpAndSettle();
-
-    final actions = find.byKey(const ValueKey('row-actions-c:sarah@x.com'));
-    expect(actions, findsOneWidget);
-    expect(find.descendant(of: actions, matching: find.byType(IconButton)), findsNWidgets(5));
-    final after = tester.getRect(name);
-    expect(after, before, reason: 'the name stays exactly where it was');
-    expect(after.overlaps(tester.getRect(actions)), isFalse);
+    expect(tester.getRect(name), before, reason: 'the name stays exactly where it was');
     expect(tester.getRect(find.ancestor(of: name, matching: find.byType(PersonRow))).height, rowBefore.height);
-    final row = find.ancestor(of: name, matching: find.byType(PersonRow));
+    expect(find.descendant(of: find.ancestor(of: name, matching: find.byType(PersonRow)), matching: find.byType(PhoneCount)), findsOneWidget, reason: 'the unread count stays in view');
     await gesture.moveTo(Offset.zero);
-    // The strip waits a moment before closing, so the pointer can cross to it.
-    await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
-    expect(actions, findsNothing);
     expect(tester.getRect(name), before);
-    expect(find.descendant(of: row, matching: find.byType(CountBadge)), findsOneWidget, reason: 'the unread count is back'); 
     await teardown(tester);
   });
 
   testWidgets('A subtitle is optional, shows under the name, survives deleting all mail, and is searchable', (tester) async {
     await pumpList(tester);
-    const subtitleKey = ValueKey('row-subtitle-c:sarah@x.com');
-    expect(find.byKey(subtitleKey), findsNothing, reason: 'none until the user adds one');
+    final line = find.ancestor(of: find.byKey(const ValueKey('row-name-c:sarah@x.com')), matching: find.byType(PersonRow));
+    expect(find.descendant(of: line, matching: find.textContaining('Talent agent', findRichText: true)), findsNothing, reason: 'none until the user adds one');
 
     await tester.tap(find.text('Sarah Chen'), buttons: kSecondaryButton);
     await tester.pumpAndSettle();
@@ -526,13 +506,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('rename-save')));
     await tester.pumpAndSettle();
 
-    expect(find.text('Talent agent'), findsOneWidget);
+    // It follows the name on the same line, in smaller grey words.
+    expect(find.descendant(of: line, matching: find.textContaining('Talent agent', findRichText: true)), findsWidgets);
     expect((await contact('sarah@x.com')).userSubtitle, 'Talent agent');
     expect((await contact('sarah@x.com')).userLabel, 'Sarah Chen');
-    final name = tester.getRect(find.byKey(const ValueKey('row-name-c:sarah@x.com')));
-    final sub = tester.getRect(find.byKey(subtitleKey));
-    expect(sub.top, greaterThanOrEqualTo(name.bottom), reason: 'under the name');
-    expect(tester.widget<Text>(find.byKey(subtitleKey)).style!.fontSize, lessThan(tester.widget<Text>(find.byKey(const ValueKey('row-name-c:sarah@x.com'))).style!.fontSize!));
 
     expect((await db.peopleRows(search: 'talent')).map((r) => r.rowKey), ['c:sarah@x.com']);
 

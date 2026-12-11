@@ -11,7 +11,7 @@ import '../../theme/tokens.dart';
 import '../../widgets/app_icon.dart';
 import '../../widgets/tonal_avatar.dart';
 import 'compose/compose_form.dart';
-import 'compose/reply_composer.dart' show rowDraftProvider;
+import 'compose/reply_composer.dart' show PcReplyBox, rowDraftProvider;
 import 'message_card.dart';
 import 'people_list_pane.dart';
 
@@ -170,7 +170,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
           people[m.isFromMe ? 'me' : m.fromContactKey] = m.isFromMe ? 'You' : (m.fromName.isNotEmpty ? m.fromName : m.fromAddress);
         }
         final look = PhoneLook.of(context);
-        if (look != null && !fullReply) {
+        if (look != null && (!fullReply || look.pc)) {
           // Gmail's open email: actions across the top, the subject, older
           // emails folded to a line each, the email in one rounded box, and
           // three filled pills at the bottom.
@@ -190,9 +190,40 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                 ),
               );
           final folded = [for (final m in list) if (!_isOpen(m, list)) m];
+          // The PC: three quiet pills at the left; a reply opens in a box
+          // right here, under the email, as on Gmail on the web.
+          Widget pcPill(String key, String words, IconData icon, VoidCallback onTap) => Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: FilledButton.tonalIcon(
+                  key: ValueKey(key),
+                  style: FilledButton.styleFrom(minimumSize: const Size(0, 44), padding: const EdgeInsets.fromLTRB(18, 0, 22, 0), textStyle: const TextStyle(fontFamily: PhoneTheme.fontFamily, fontSize: 15, fontWeight: FontWeight.w500)),
+                  onPressed: onTap,
+                  icon: AppIcon(icon, size: 20),
+                  label: Text(words),
+                ),
+              );
+          final Widget? pcBottom = !look.pc || target == null
+              ? null
+              : request != null
+                  ? ConstrainedBox(
+                      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.6),
+                      child: PcReplyBox(request: request, draft: draft != null && draft.kind == request.kind && draft.inReplyToMessageId == request.messageId ? draft : null),
+                    )
+                  : Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 8, 16, 20),
+                      child: Row(
+                        children: [
+                          pcPill('mail-reply', 'Reply', Icons.reply_rounded, answer),
+                          pcPill('mail-reply-all', 'Reply all', Icons.reply_all_rounded, () => answer(all: true)),
+                          pcPill('mail-forward', 'Forward', Icons.forward_rounded, () => answer(forward: true)),
+                        ],
+                      ),
+                    );
           return PhonePage(
             bar: PhoneAppBar(onBack: widget.onClose ?? PhoneBack.of(context), backKey: phoneBackKey, actions: widget.actions),
-            bottom: target == null
+            bottom: look.pc
+                ? pcBottom
+                : target == null
                 ? null
                 : SafeArea(
                     top: false,
@@ -262,7 +293,7 @@ class _ThreadViewState extends ConsumerState<ThreadView> {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
                       child: Material(
-                        color: look.row,
+                        color: look.pc ? Colors.transparent : look.row,
                         borderRadius: BorderRadius.circular(20),
                         clipBehavior: Clip.antiAlias,
                         child: Padding(

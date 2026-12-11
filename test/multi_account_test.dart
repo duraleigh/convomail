@@ -134,12 +134,15 @@ void main() {
       expect(find.byKey(ValueKey('account-dot-c:sarah@chen.me-${home.id}')), findsOneWidget);
       expect(find.byKey(ValueKey('account-dot-c:boss@work.com-${home.id}')), findsNothing);
 
-      await tester.tap(find.byKey(const ValueKey('account-switcher')));
+      // Whose mail is shown is chosen from the button at the right end of the search bar.
+      expect(find.byTooltip('Search options, and whose mail is shown'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('pc-search-options')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('clay@work.com').last);
+      expect(find.text('Only clay@work.com'), findsOneWidget);
+      await tester.tap(find.byKey(ValueKey('scope-${work.id}')));
       await tester.pumpAndSettle();
       expect(container.read(accountScopeProvider), work.id);
-      expect(find.byKey(const ValueKey('scope-chip')), findsOneWidget);
+      expect(find.textContaining(' · clay@work.com'), findsOneWidget, reason: 'the line over the list says whose mail this is');
       expect(find.text('The Boss'), findsOneWidget);
       expect(find.text('Mom'), findsNothing);
       expect(find.byKey(ValueKey('account-dot-c:sarah@chen.me-${work.id}')), findsNothing, reason: 'no dots in a scoped view');
@@ -151,10 +154,16 @@ void main() {
       await tester.tap(find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('thread-card-')).first);
       await tester.pumpAndSettle();
       expect(find.byType(MessageCard), findsOneWidget, reason: 'only the work-account message in work scope');
-      expect(find.textContaining('via clay@work.com'), findsOneWidget);
+      // Which account it came to is in the details under the sender's line.
+      await tester.tap(find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('message-details-toggle-')));
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: find.byType(MessageCard), matching: find.text('Account')), findsOneWidget);
+      expect(find.descendant(of: find.byType(MessageCard), matching: find.text('clay@work.com')), findsWidgets);
 
-      // Clear the scope from the chip.
-      await tester.tap(find.byTooltip('Show all accounts'));
+      // Back to everybody's mail, from the same button.
+      await tester.tap(find.byKey(const ValueKey('pc-search-options')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('scope-all')));
       await tester.pumpAndSettle();
       expect(container.read(accountScopeProvider), isNull);
       expect(find.text('Mom'), findsOneWidget);

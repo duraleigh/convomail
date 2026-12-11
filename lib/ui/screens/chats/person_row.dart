@@ -169,6 +169,7 @@ class _PersonRowState extends ConsumerState<PersonRow> {
         label: semanticLabel(row),
         child: PhoneMailRow(
           onTap: widget.onTap,
+          onSecondaryTapUp: (d) => _showMenu(d.globalPosition),
           onLongPress: () {
             final box = context.findRenderObject() as RenderBox?;
             _showMenu(box == null ? Offset.zero : box.localToGlobal(Offset(box.size.width * 0.3, box.size.height * 0.6)));

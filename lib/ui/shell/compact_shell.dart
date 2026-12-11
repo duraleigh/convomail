@@ -202,7 +202,7 @@ class CompactShell extends ConsumerWidget {
                 Expanded(
                   child: switch (page) {
                     CompactPage.main => KeyedSubtree(key: ValueKey(destination), child: content(destination)),
-                    CompactPage.done => const _DonePage(),
+                    CompactPage.done => const DonePage(),
                   },
                 ),
               ],
@@ -619,8 +619,8 @@ class PhoneMenu extends ConsumerWidget {
   }
 }
 
-class _DonePage extends StatelessWidget {
-  const _DonePage();
+class DonePage extends StatelessWidget {
+  const DonePage({super.key});
 
   @override
   Widget build(BuildContext context) => ListView(

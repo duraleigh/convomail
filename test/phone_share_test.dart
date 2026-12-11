@@ -13,7 +13,6 @@ import 'package:convomail/store/compose_queries.dart';
 import 'package:convomail/store/database.dart';
 import 'package:convomail/store/settings_store.dart';
 import 'package:convomail/sync/schedule_service.dart';
-import 'package:convomail/ui/screens/chats/compose/compose_pane.dart';
 import 'package:convomail/ui/screens/chats/compose/recipient_field.dart';
 import 'package:convomail/ui/screens/chats/html_body_view.dart';
 import 'package:convomail/ui/shell/app_shell.dart';
@@ -138,8 +137,10 @@ void main() {
         ));
     await settle();
 
-    expect(find.byType(ComposePane), findsOneWidget);
-    expect(find.text('New message'), findsOneWidget, reason: 'its own email, not the older draft');
+    // This check runs in a wide window, where a new email is the small writing window; its top line names the email.
+    expect(find.byKey(const ValueKey('compose-window')), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('compose-title'))).data, 'A page', reason: 'its own email, not the older draft');
+    expect(find.text('Old one'), findsNothing);
     expect(subject().controller!.text, 'A page');
     expect(find.textContaining('photo.jpg'), findsOneWidget);
     expect(find.textContaining('gone.pdf'), findsNothing, reason: 'a file that is no longer there is left out');

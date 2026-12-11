@@ -558,15 +558,15 @@ void main() {
 
   testWidgets('a tablet turned sideways, and every PC, get the side-by-side layout', (tester) async {
     await pump(tester, Destination.focus, size: const Size(1400, 900), phone: false);
-    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.byKey(const ValueKey('pc-side')), findsOneWidget, reason: 'the list of pages down the left');
     expect(find.byKey(const ValueKey('compact-bar')), findsNothing);
-    // The PC's side rail has the same dot on Chats; it goes when the chat is read.
-    expect(tester.widget<Badge>(find.byKey(const ValueKey('chats-badge')).first).isLabelVisible, isTrue);
+    // The PC's left list has the same dot on Chats; it goes when the chat is read.
+    expect(find.descendant(of: find.byKey(const ValueKey('pc-side')), matching: find.byKey(const ValueKey('chats-badge'))), findsOneWidget);
     await tester.runAsync(() => db.customStatement('UPDATE messages SET is_seen = 1'));
     await tester.runAsync(() => db.customStatement('INSERT OR IGNORE INTO dirty_rows(row_key) SELECT DISTINCT row_key FROM message_row_assignments'));
     await tester.runAsync(db.refreshDirtyRows);
     await tester.pumpAndSettle();
-    expect(tester.widget<Badge>(find.byKey(const ValueKey('chats-badge')).first).isLabelVisible, isFalse);
+    expect(find.byKey(const ValueKey('chats-badge')), findsNothing);
     expect(find.text('Pick an email on the left to read it here.'), findsOneWidget);
     await teardown(tester);
   });

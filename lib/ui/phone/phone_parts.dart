@@ -16,7 +16,11 @@ BorderRadius segRadius({required bool first, required bool last, double big = 16
 
 /// One box of a group of rows.
 class PhoneSegItem extends StatelessWidget {
-  const PhoneSegItem({super.key, required this.child, this.first = false, this.last = false, this.read = false, this.picked = false, this.big = 16, this.side = 8, this.color});
+  const PhoneSegItem({super.key, required this.child, this.first = false, this.last = false, this.read = false, this.picked = false, this.big = 16, this.side = 8, this.color, this.keepShape = false});
+
+  /// A picked row keeps its place's corners (the PC's open line) instead of
+  /// becoming a box of its own.
+  final bool keepShape;
   final Widget child;
   final bool first;
   final bool last;
@@ -39,7 +43,7 @@ class PhoneSegItem extends StatelessWidget {
       padding: EdgeInsets.fromLTRB(side, 0, side, last ? 0 : 2),
       child: Material(
         color: c,
-        borderRadius: picked ? BorderRadius.circular(big) : segRadius(first: first, last: last, big: big),
+        borderRadius: picked && !keepShape ? BorderRadius.circular(big) : segRadius(first: first, last: last, big: big),
         clipBehavior: Clip.antiAlias,
         child: child,
       ),
@@ -235,7 +239,8 @@ class PhoneMailRow extends StatelessWidget {
       key: tapKey,
       onTap: onTap,
       onLongPress: onLongPress,
-      onSecondaryTapUp: onSecondaryTapUp,
+      // With a mouse, a right-click opens what a press and hold opens.
+      onSecondaryTapUp: onSecondaryTapUp ?? (onLongPress == null ? null : (_) => onLongPress!()),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 88),
         child: Padding(
@@ -370,6 +375,8 @@ class PhoneItem extends StatelessWidget {
       key: tapKey,
       onTap: onTap,
       onLongPress: onLongPress,
+      // With a mouse, a right-click opens what a press and hold opens.
+      onSecondaryTap: onLongPress,
       child: ConstrainedBox(
         constraints: BoxConstraints(minHeight: subtitle == null ? 62 : 72),
         child: Padding(

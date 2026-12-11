@@ -160,6 +160,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     final openThread = ref.watch(openThreadProvider);
     final phone = isCompactLayout(context, ref);
     final gmail = PhoneLook.of(context) != null;
+    final pc = PhoneLook.of(context)?.pc ?? false;
     // The parts turned off in Settings are not on the page at all.
     final off = ref.watch(todayCardsOffProvider).value ?? const <String>{};
     bool on(TodayCard c) => !off.contains(c.id);
@@ -227,17 +228,34 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                 child: SingleChildScrollView(
                 key: const PageStorageKey('today-scroll'),
                 // On a phone the last card clears the write button.
-                padding: gmail ? const EdgeInsets.only(bottom: 96) : (phone ? const EdgeInsets.fromLTRB(18, 12, 18, 88) : const EdgeInsets.fromLTRB(24, 14, 16, 24)),
+                padding: pc ? const EdgeInsets.fromLTRB(6, 6, 16, 24) : gmail ? const EdgeInsets.only(bottom: 96) : (phone ? const EdgeInsets.fromLTRB(18, 12, 18, 88) : const EdgeInsets.fromLTRB(24, 14, 16, 24)),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (gmail) ...[
+                    if (pc)
+                      // The PC: the greeting with the date after it on one
+                      // line ("Up to date" is in the top row of the window).
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: [
+                            Flexible(child: Text(_greeting(now, name), key: const ValueKey('today-greeting'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 28, height: 1.2, fontWeight: FontWeight.w400, color: scheme.onSurface))),
+                            const SizedBox(width: 14),
+                            Text(_date(now), key: const ValueKey('today-date'), maxLines: 1, style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant)),
+                            const Spacer(),
+                            const _WaitingToSend(small: true),
+                          ],
+                        ),
+                      )
+                    else if (gmail) ...[
                       // Gmail's grey line: the date, with "Up to date" at its
                       // right end. Then the greeting on one line of its own.
                       PhoneBand(
                         _date(now),
                         textKey: const ValueKey('today-date'),
-                        trailing: const Row(mainAxisSize: MainAxisSize.min, children: [_WaitingToSend(small: true), _UpToDate(small: true)]),
+                        trailing: const Row(mainAxisSize: MainAxisSize.min, children: [_WaitingToSend(small: true), UpToDate(small: true)]),
                       ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
@@ -256,7 +274,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                             child: Text(_date(now), key: const ValueKey('today-date'), maxLines: 1, overflow: TextOverflow.ellipsis, style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant)),
                           ),
                           const _WaitingToSend(small: true),
-                          const _UpToDate(small: true),
+                          const UpToDate(small: true),
                         ],
                       ),
                       const SizedBox(height: 2),
@@ -284,7 +302,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                             ),
                           ),
                           const _WaitingToSend(),
-                          const _UpToDate(),
+                          const UpToDate(),
                         ],
                       ),
                     if (two) ...[
@@ -510,17 +528,20 @@ class _WaitingToSend extends ConsumerWidget {
 /// "Up to date · 8:02 AM": this device is in step with the helper, and when
 /// it last checked. Shown only while the device follows a helper. Clicking
 /// it checks everything right now: new mail, the helper, the calendar.
-class _UpToDate extends ConsumerStatefulWidget {
-  const _UpToDate({this.small = false});
+class UpToDate extends ConsumerStatefulWidget {
+  const UpToDate({super.key, this.small = false, this.short = false});
 
   /// On a phone: small enough to sit beside the date.
   final bool small;
 
+  /// In a narrow PC window: the time alone, without the words.
+  final bool short;
+
   @override
-  ConsumerState<_UpToDate> createState() => _UpToDateState();
+  ConsumerState<UpToDate> createState() => _UpToDateState();
 }
 
-class _UpToDateState extends ConsumerState<_UpToDate> {
+class _UpToDateState extends ConsumerState<UpToDate> {
   bool _busy = false;
 
   Future<void> _check() async {
@@ -573,8 +594,8 @@ class _UpToDateState extends ConsumerState<_UpToDate> {
                 else
                   Container(width: 8, height: 8, decoration: BoxDecoration(color: behind ? scheme.error : const Color(0xFF63C174), shape: BoxShape.circle)),
                 const SizedBox(width: 6),
-                Text(_busy ? 'Checking…' : '${behind ? 'Last in step' : 'Up to date'} · ${_clock(at)}', maxLines: 1, style: grey),
-                if (!_busy) ...[const SizedBox(width: 6), AppIcon(Icons.refresh_rounded, size: 20, color: scheme.onSurfaceVariant)],
+                Text(_busy ? 'Checking…' : (widget.short ? _clock(at) : '${behind ? 'Last in step' : 'Up to date'} · ${_clock(at)}'), maxLines: 1, style: grey),
+                if (!_busy) ...[const SizedBox(width: 6), AppIcon(Icons.refresh_rounded, size: PhoneLook.of(context)!.pc ? 16 : 20, color: scheme.onSurfaceVariant)],
               ],
             ),
           ),

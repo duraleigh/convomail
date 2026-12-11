@@ -161,6 +161,6 @@ abstract final class AppLayout {
   static const double middlePaneDefault = 340;
   static const double middlePaneMax = 480;
   static const double rightPaneMin = 420;
-  static const Size minWindowSize = Size(960, 640);
+  static const Size minWindowSize = Size(560, 560);
   static const double collapseRailBelow = 1100;
 }

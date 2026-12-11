@@ -243,7 +243,8 @@ void main() {
     final container = ProviderScope.containerOf(tester.element(find.byType(AppShell)));
     expect(container.read(openThreadProvider), '<a@x>');
 
-    await tester.tap(find.byTooltip('Close'));
+    // The arrow at the top left of the open thread closes it (the only "Close" on the PC is the window's own).
+    await tester.tap(find.descendant(of: find.byType(ThreadViewPanel), matching: find.byTooltip('Back')));
     await tester.pumpAndSettle();
     expect(find.byType(ThreadViewPanel), findsNothing);
     await teardown(tester);

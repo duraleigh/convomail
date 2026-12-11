@@ -11,6 +11,7 @@ import 'package:convomail/mail/models.dart';
 import 'package:convomail/mail/transport_factory.dart';
 import 'package:convomail/main.dart';
 import 'package:convomail/platform/credential_store.dart';
+import 'package:convomail/platform/windows_look.dart';
 import 'package:convomail/store/database.dart' hide ClassificationRule;
 import 'package:convomail/store/helper_queries.dart';
 import 'package:convomail/store/people_queries.dart';
@@ -21,6 +22,7 @@ import 'package:convomail/sync/sync_engine.dart';
 import 'package:convomail/ui/screens/chats/html_body_view.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -138,9 +140,11 @@ void main() {
     await db.refreshDirtyRows();
   }
 
-  Future<void> shoot(WidgetTester tester, String name, {required Size size, required bool phone, double textScale = 1, Destination opensOn = Destination.today, Future<void> Function(ProviderContainer c)? then, bool light = false, bool firstStart = false}) async {
-    tester.view.physicalSize = size * 2;
-    tester.view.devicePixelRatio = 2;
+  Future<void> shoot(WidgetTester tester, String name, {required Size size, required bool phone, double textScale = 1, Destination opensOn = Destination.today, Future<void> Function(ProviderContainer c)? then, bool light = false, bool firstStart = false, WinLook? win}) async {
+    // A PC page is drawn at its real size; a phone page at twice it.
+    final double ratio = win != null ? 1 : 2;
+    tester.view.physicalSize = size * ratio;
+    tester.view.devicePixelRatio = ratio;
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -159,11 +163,23 @@ void main() {
         forceCompactProvider.overrideWith((ref) => phone ? true : null),
         isTouchDeviceProvider.overrideWith((ref) => phone),
         if (firstStart) showOnboardingProvider.overrideWith((ref) => true),
+        if (win != null) winLookProvider.overrideWith(() => WinLookNotifier(initial: win)),
       ],
     );
     addTearDown(c.dispose);
     final key = GlobalKey();
-    await tester.pumpWidget(RepaintBoundary(key: key, child: UncontrolledProviderScope(container: c, child: const PrecisApp(startSync: false))));
+    // The PC's window is see-through in places: a made-up desktop, already
+    // blurred, stands behind it.
+    const desktop = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF1F4FCF), Color(0xFF7A2E8E), Color(0xFFE0621A), Color(0xFF16897E)], stops: [0, 0.45, 0.75, 1]),
+      ),
+      child: SizedBox.expand(),
+    );
+    await tester.pumpWidget(RepaintBoundary(
+      key: key,
+      child: Stack(textDirection: TextDirection.ltr, fit: StackFit.expand, children: [if (win != null) desktop, UncontrolledProviderScope(container: c, child: const PrecisApp(startSync: false))]),
+    ));
     await tester.pumpAndSettle();
     if (then != null) {
       await then(c);
@@ -171,7 +187,7 @@ void main() {
     }
     await tester.runAsync(() async {
       final boundary = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-      final image = await boundary.toImage(pixelRatio: 2);
+      final image = await boundary.toImage(pixelRatio: ratio);
       final png = await image.toByteData(format: ui.ImageByteFormat.png);
       File('$out/$name.png').writeAsBytesSync(png!.buffer.asUint8List());
     });
@@ -290,6 +306,99 @@ void main() {
           await tester.pumpAndSettle();
           await tap(tester, find.byKey(const ValueKey('settings-row-about')));
         }));
+
+    // The PC, as this PC has Windows set: dark, an orange accent, and
+    // "Transparency effects" on.
+    const orange = WinLook(accent: Color(0xFFF7630C), accentOnDark: Color(0xFFFF9A57), accentOnLight: Color(0xFFC7500A), transparency: true);
+    Future<void> pc(WidgetTester tester, String name, Destination opensOn, {Future<void> Function(ProviderContainer c)? then, bool light = false, WinLook win = orange, Size size = const Size(1440, 900), bool firstStart = false}) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      // Real shadows, as the window draws them.
+      debugDisableShadows = false;
+      await tester.runAsync(fonts);
+      if (firstStart) {
+        await tester.runAsync(() async {
+          db = testDatabase();
+          imap = FakeMailTransport();
+        });
+      } else {
+        await tester.runAsync(() => fill(close: false));
+      }
+      await shoot(tester, name, size: size, phone: false, opensOn: opensOn, then: then, light: light, win: win, firstStart: firstStart);
+      debugDisableShadows = true;
+      debugDefaultTargetPlatformOverride = null;
+    }
+
+    testWidgets('pc: the Précis page', (tester) async => pc(tester, 'pc-precis', Destination.today));
+    testWidgets('pc: the Précis page, light', (tester) async => pc(tester, 'pc-precis-light', Destination.today, light: true));
+    testWidgets('pc: Focus', (tester) async => pc(tester, 'pc-focus', Destination.focus));
+    testWidgets('pc: Focus, an open email', (tester) async => pc(tester, 'pc-focus-open', Destination.focus, then: (_) => tap(tester, find.text('Say yes or no to the Charlotte date.'))));
+    testWidgets('pc: Chats', (tester) async => pc(tester, 'pc-chats', Destination.chats));
+    testWidgets('pc: a conversation', (tester) async => pc(tester, 'pc-conversation', Destination.chats, then: (_) => tap(tester, find.text('Renee Calloway'))));
+    testWidgets('pc: Feed', (tester) async => pc(tester, 'pc-feed', Destination.feed));
+    testWidgets('pc: Noise', (tester) async => pc(tester, 'pc-noise', Destination.noise));
+    testWidgets('pc: Attachments', (tester) async => pc(tester, 'pc-attachments', Destination.attachments));
+    testWidgets('pc: Settings', (tester) async => pc(tester, 'pc-settings', Destination.settings));
+    testWidgets('pc: writing', (tester) async => pc(tester, 'pc-compose', Destination.focus, then: (_) async {
+          await tap(tester, find.text('Say yes or no to the Charlotte date.'));
+          await tap(tester, find.byKey(const ValueKey('pc-compose')));
+        }));
+    testWidgets('pc: writing, large', (tester) async => pc(tester, 'pc-compose-large', Destination.focus, then: (_) async {
+          await tap(tester, find.byKey(const ValueKey('pc-compose')));
+          await tap(tester, find.byKey(const ValueKey('compose-large')));
+        }));
+    testWidgets('pc: writing, folded', (tester) async => pc(tester, 'pc-compose-folded', Destination.focus, then: (_) async {
+          await tap(tester, find.byKey(const ValueKey('pc-compose')));
+          await tap(tester, find.byKey(const ValueKey('compose-fold')));
+        }));
+    testWidgets('pc: a reply', (tester) async => pc(tester, 'pc-reply', Destination.focus, then: (_) async {
+          await tap(tester, find.text('Say yes or no to the Charlotte date.'));
+          await tap(tester, find.byKey(const ValueKey('mail-reply')));
+          await tap(tester, find.byKey(const ValueKey('compose-formatting')));
+        }));
+    testWidgets('pc: a reply in a conversation', (tester) async => pc(tester, 'pc-conversation-reply', Destination.chats, then: (_) async {
+          await tap(tester, find.text('Renee Calloway'));
+          await tap(tester, find.text('Re: Spring dates').last);
+        }));
+    testWidgets('pc: first start', (tester) async => pc(tester, 'pc-first-start', Destination.today, firstStart: true));
+    testWidgets('pc: first start, joining', (tester) async => pc(tester, 'pc-first-start-join', Destination.today, firstStart: true, then: (_) => tap(tester, find.byKey(const ValueKey('onboarding-join')))));
+    testWidgets('pc: Chats, filters', (tester) async => pc(tester, 'pc-chats-filters', Destination.chats, then: (_) => tap(tester, find.byKey(const ValueKey('filter-menu')))));
+    testWidgets('pc: Chats, right-click a person', (tester) async => pc(tester, 'pc-chats-menu', Destination.chats, then: (_) async {
+          await tester.tap(find.text('Renee Calloway').first, buttons: kSecondaryButton);
+          await tester.pumpAndSettle();
+        }));
+    testWidgets('pc: Focus, right-click a line', (tester) async => pc(tester, 'pc-focus-menu', Destination.focus, then: (_) async {
+          await tester.tap(find.text('Say yes or no to the Charlotte date.').first, buttons: kSecondaryButton);
+          await tester.pumpAndSettle();
+        }));
+    testWidgets('pc: a reply, its three dots', (tester) async => pc(tester, 'pc-reply-more', Destination.focus, then: (_) async {
+          await tap(tester, find.text('Say yes or no to the Charlotte date.'));
+          await tap(tester, find.byKey(const ValueKey('mail-reply-all')));
+          await tap(tester, find.byKey(const ValueKey('compose-more')));
+        }));
+    testWidgets('pc: the search options', (tester) async => pc(tester, 'pc-search-options', Destination.focus, then: (_) => tap(tester, find.byKey(const ValueKey('pc-search-options')))));
+    testWidgets('pc: the left side folded', (tester) async => pc(tester, 'pc-folded', Destination.focus, then: (_) => tap(tester, find.byKey(const ValueKey('pc-fold')))));
+    testWidgets('pc: a narrow window', (tester) async => pc(tester, 'pc-narrow', Destination.focus, size: const Size(760, 900)));
+    testWidgets('pc: a narrow window, an open email', (tester) async => pc(tester, 'pc-narrow-open', Destination.focus, size: const Size(760, 900), then: (_) => tap(tester, find.text('Say yes or no to the Charlotte date.'))));
+    testWidgets('pc: search, as you type', (tester) async => pc(tester, 'pc-search-typing', Destination.focus, then: (_) async {
+          await tap(tester, find.byKey(const ValueKey('pc-search-field')));
+          await tester.enterText(find.byKey(const ValueKey('pc-search-field')), 'ren');
+          await tester.pump(const Duration(milliseconds: 600));
+        }));
+    testWidgets('pc: search results', (tester) async => pc(tester, 'pc-search', Destination.focus, then: (_) async {
+          await tap(tester, find.byKey(const ValueKey('pc-search-field')));
+          await tester.enterText(find.byKey(const ValueKey('pc-search-field')), 'spring');
+          await tester.testTextInput.receiveAction(TextInputAction.search);
+          await tester.pump(const Duration(milliseconds: 600));
+        }));
+    testWidgets('pc: Chats, light', (tester) async => pc(tester, 'pc-chats-light', Destination.chats, light: true, then: (_) => tap(tester, find.text('Renee Calloway'))));
+    testWidgets('pc: Sent', (tester) async => pc(tester, 'pc-sent', Destination.focus, then: (_) => tap(tester, find.byKey(const ValueKey('side-sent')))));
+    testWidgets('pc: Done', (tester) async => pc(tester, 'pc-done', Destination.focus, then: (_) => tap(tester, find.byKey(const ValueKey('side-done')))));
+    for (final part in ['devices', 'assistant', 'appearance', 'todayPage', 'notifications', 'privacy', 'peopleGroups', 'feeds', 'contacts', 'calendar', 'keyboard', 'defaultApp', 'about']) {
+      testWidgets('pc: Settings, $part', (tester) async => pc(tester, 'pc-set-$part', Destination.settings, then: (_) => tap(tester, find.byKey(ValueKey('settings-row-$part')))));
+    }
+    testWidgets('pc: plain colors, light', (tester) async => pc(tester, 'pc-plain-light', Destination.focus, light: true, win: const WinLook(accent: Color(0xFFF7630C), accentOnDark: Color(0xFFFF9A57), accentOnLight: Color(0xFFC7500A), transparency: false), then: (_) => tap(tester, find.text('Say yes or no to the Charlotte date.'))));
+    testWidgets('pc: a blue accent', (tester) async => pc(tester, 'pc-blue', Destination.focus, win: const WinLook(accent: Color(0xFF0078D4), accentOnDark: Color(0xFF60CDFF), accentOnLight: Color(0xFF005FB8), transparency: true), then: (_) => tap(tester, find.text('Say yes or no to the Charlotte date.'))));
+    testWidgets('pc: plain colors', (tester) async => pc(tester, 'pc-plain', Destination.focus, win: const WinLook(accent: Color(0xFFF7630C), accentOnDark: Color(0xFFFF9A57), accentOnLight: Color(0xFFC7500A), transparency: false)));
 
     testWidgets('PC, a flight tomorrow', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.windows;

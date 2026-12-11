@@ -23,8 +23,10 @@ import 'package:convomail/sync/classification_service.dart';
 import 'package:convomail/sync/sync_controller.dart';
 import 'package:convomail/sync/sync_engine.dart';
 import 'package:convomail/sync/timely_service.dart';
+import 'package:convomail/ui/phone/phone_parts.dart';
 import 'package:convomail/ui/screens/chats/html_body_view.dart';
 import 'package:convomail/ui/screens/chats/people_list_pane.dart';
+import 'package:convomail/ui/screens/noise_screen.dart';
 import 'package:convomail/ui/shell/app_shell.dart';
 import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter/gestures.dart';
@@ -656,7 +658,7 @@ void main() {
 
       // Deliveries: the assistant is not on here, so nothing says what is inside: it is headed by who sent it, with the day it comes on the right.
       final deliveries = find.byKey(const ValueKey('today-deliveries'));
-      expect(find.descendant(of: deliveries, matching: find.text('DELIVERIES')), findsOneWidget);
+      expect(find.descendant(of: deliveries, matching: find.text('Deliveries')), findsOneWidget);
       expect(tester.widget<Text>(find.byKey(ValueKey('timely-title-${items['delivery']!.id}'))).data, 'Acme Shop');
       expect(find.byKey(ValueKey('timely-under-${items['delivery']!.id}')), findsNothing);
       expect(tester.widget<Text>(find.descendant(of: deliveries, matching: find.byKey(ValueKey('timely-when-${items['delivery']!.id}')))).data, 'Tomorrow');
@@ -750,32 +752,39 @@ void main() {
       await teardown(tester);
     });
 
-    testWidgets('the Feed icon shows a plain dot for mail new since Feed was last open, and no count; Noise never lights it', (tester) async {
+    testWidgets('in the left list Feed carries how much of it is unread, as a plain number with no dot; Noise carries its own; opening Feed is remembered', (tester) async {
       final container = await pumpApp(tester);
-      final badge = find.descendant(of: find.byType(NavigationRail), matching: find.byKey(const ValueKey('feeds-badge')));
-      Badge widget() => tester.widget<Badge>(badge);
+      int count(String place) {
+        final mark = find.descendant(of: find.byKey(const ValueKey('pc-side')), matching: find.byKey(ValueKey('side-count-$place')));
+        return mark.evaluate().isEmpty ? 0 : int.parse(tester.widget<Text>(mark).data!);
+      }
+
       Future<void> arrive(String address, String name, String subject, {BulkSignals? signals}) async {
-        imap.folder('INBOX').add(RemoteMessageHeader(uid: 0, from: RemoteAddress(address, name), to: const [me], subject: subject, date: DateTime.now().add(const Duration(minutes: 1)), signals: signals ?? const BulkSignals()));
+        imap.folder('INBOX').add(RemoteMessageHeader(uid: 0, from: RemoteAddress(address, name), to: const [me], subject: subject, date: DateTime.now().add(const Duration(minutes: 1)), flags: const MessageFlagsState(seen: false), signals: signals ?? const BulkSignals()));
         await sync();
         await tester.pumpAndSettle();
       }
 
-      expect(widget().isLabelVisible, isFalse, reason: 'what was already there on the first day is not new');
-      expect(widget().label, isNull, reason: 'a dot, not a number');
+      expect(find.byKey(const ValueKey('feeds-badge')), findsNothing, reason: 'a number, not a dot');
+      final feed = count('feed');
+      final noise = count('noise');
+      expect(feed, greaterThan(0), reason: 'the unread code from the bank');
+      expect(noise, 3, reason: 'three unread newsletters');
 
       await arrive('hello@dailybrief.com', 'The Daily Brief', 'Daily Brief #103', signals: const BulkSignals(listUnsubscribe: true, listId: true, listIdValue: 'brief.dailybrief.com'));
-      expect(widget().isLabelVisible, isFalse, reason: 'Noise has no dot');
+      expect(count('noise'), noise + 1);
+      expect(count('feed'), feed, reason: 'Noise never adds to Feed');
 
       await arrive('noreply@bank.com', 'First Bank', 'A new sign-in to your account');
-      expect(widget().isLabelVisible, isTrue, reason: 'new in Feed since it was last open');
-      expect(widget().label, isNull);
+      expect(count('feed'), feed + 1, reason: 'new and unread in Feed');
+      expect(count('noise'), noise + 1);
 
       container.read(destinationProvider.notifier).select(Destination.feed);
       await tester.pumpAndSettle();
       container.read(destinationProvider.notifier).select(Destination.chats);
       await tester.pumpAndSettle();
-      expect(widget().isLabelVisible, isFalse, reason: 'seen');
-      expect(await db.getSetting('feed.seenAt'), isNotNull, reason: 'kept, so the dot stays off after a restart');
+      expect(await db.getSetting('feed.seenAt'), isNotNull, reason: 'kept, so the dot on a phone stays off after a restart');
+      expect(count('feed'), feed + 1, reason: 'looking at the list does not read the mail');
       await teardown(tester);
     });
 
@@ -863,8 +872,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(container.read(destinationProvider), Destination.feed);
       expect(find.text('First Bank'), findsWidgets);
-      expect(find.text('Worth knowing. Nothing here needs a reply.'), findsOneWidget);
-      expect(find.byTooltip('Receipt'), findsWidgets, reason: 'the tag is a colored dot, named on hover');
+      expect(tester.widget<Text>(find.byKey(const ValueKey('mail-list-subtitle'))).data, 'Feed · Worth knowing. Nothing here needs a reply.');
+      expect(find.widgetWithText(PhoneTag, 'Receipts'), findsWidgets, reason: 'the tag is named on the line');
       expect(find.text('Sarah Chen'), findsNothing);
       expect(find.text('The Daily Brief'), findsNothing, reason: 'a newsletter is Noise until something says otherwise');
 
@@ -872,7 +881,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('The Daily Brief'), findsOneWidget, reason: 'one row for the sender, however many emails');
       expect(find.textContaining('3 this week'), findsOneWidget);
-      expect(find.byTooltip('Newsletter'), findsOneWidget);
+      final picture = find.descendant(of: find.ancestor(of: find.text('The Daily Brief'), matching: find.byType(PhoneItem)), matching: find.byType(PhoneCircleIcon));
+      expect(tester.widget<PhoneCircleIcon>(picture).icon, noiseLook('Newsletter').$1, reason: 'the round picture says what kind of mail it is');
       expect(find.byKey(const ValueKey('noise-header')), findsOneWidget);
       expect(find.text('First Bank'), findsNothing);
       await teardown(tester);
