@@ -12,7 +12,9 @@ namespace Precis;
  * are the itineraries attached to it, and what is found is kept as:
  *
  *  - one "leg" for each single flight or train, never one for a whole
- *    email: a round trip with a connection each way is four legs;
+ *    email: a round trip with a connection each way is four legs. Only
+ *    legs the owner travels on: a flight the owner booked for somebody
+ *    else is kept off, and so is later mail about it;
  *  - one "booking" for each hotel stay, rental car, car with a driver,
  *    restaurant table, appointment or ticket.
  *
@@ -66,6 +68,10 @@ final class Trips
         - departs_zone, arrives_zone: the time zone of the place it leaves from and of the place it arrives at, as a tz database name ("America/New_York", "America/Los_Angeles").
         - locator: the airline's confirmation code or record locator for this leg (usually six letters and digits), or the rail reservation number. Not a ticket number, not an order number.
         - was_departs, was_arrives: only when this email says the times have changed (a delay, a schedule change): the times it had before, in the same form. Otherwise "".
+        - travelers: the name of each person the email or its attachment says travels on this leg (its passenger, guest or traveler list), as written. An empty list when no traveler is named.
+        - owner_travels: whether the owner (named on the "Owner:" line) is one of the people travelling on this leg. "yes" when the list of travelers names the owner (a fuller or shorter form of the same name is still the owner: a middle name, an initial, "Clayton" for "Clay"), or when no traveler is named and the email plainly speaks to the owner as the one travelling. "no" when the email or its attachment names who travels and the owner is not among them. That the owner booked it, paid for it, holds the loyalty account, or that the confirmation was sent to the owner's address does not make the owner a traveler. "unknown" when nothing says who travels.
+
+        A flight or train that an airline's or booking site's own system confirms to the owner, but on which the owner does not travel, still gets its entry, with owner_travels "no". It is kept off the owner's cards, and the entry is how later mail about it is kept off too.
 
         bookings: one entry for each other booking of the owner's that the email confirms, changes, cancels or reminds them of. For each:
         - type: "hotel", "car_rental", "car_service" (a car with a driver), "restaurant", "appointment", "event" (a ticket for a show, game or tour) or "other".
@@ -120,8 +126,10 @@ final class Trips
             'locator' => ['type' => 'string'],
             'was_departs' => ['type' => 'string'],
             'was_arrives' => ['type' => 'string'],
+            'travelers' => ['type' => 'array', 'items' => ['type' => 'string']],
+            'owner_travels' => ['type' => 'string', 'enum' => ['yes', 'no', 'unknown']],
         ],
-        'required' => ['mode', 'carrier', 'number', 'from_code', 'from_city', 'to_code', 'to_city', 'departs', 'departs_zone', 'arrives', 'arrives_zone', 'locator', 'was_departs', 'was_arrives'],
+        'required' => ['mode', 'carrier', 'number', 'from_code', 'from_city', 'to_code', 'to_city', 'departs', 'departs_zone', 'arrives', 'arrives_zone', 'locator', 'was_departs', 'was_arrives', 'travelers', 'owner_travels'],
         'additionalProperties' => false,
     ];
 
@@ -408,6 +416,29 @@ final class Trips
             $wasAt = self::moment($wasDep, $leg['dz'], $ctx['zone']);
 
             [$key, $old] = $this->sameLeg($leg, $wasAt);
+
+            // Travel shows only what the owner travels on. A leg the email
+            // says is somebody else's is kept off, and remembered, so that
+            // later mail about it that names nobody is kept off too.
+            $says = in_array($l['owner_travels'] ?? '', ['yes', 'no'], true) ? (string) $l['owner_travels'] : 'unknown';
+            $named = is_array($l['travelers'] ?? null) && $l['travelers'] !== [];
+            $others = $this->othersLeg($leg);
+            if ($says === 'no' || ($others !== null && !($says === 'yes' && $named))) {
+                $sameBooking = $old !== null && ($leg['loc'] === '' || (string) ($old['loc'] ?? '') === '' || (string) $old['loc'] === $leg['loc']);
+                if ($says === 'no' && $sameBooking) {
+                    $asked = (string) ($old['ask'] ?? '');
+                    $this->store->remove('leg', $key);
+                    if ($asked !== '') {
+                        $this->settle($asked);
+                    }
+                }
+                $this->noteOthersLeg($leg, $others);
+                continue;
+            }
+            if ($others !== null) {
+                $this->forgetOthersLeg($others);
+            }
+
             $new = $old ?? ['state' => '', 'state_at' => 0, 'news_at' => 0, 'mid' => '', 'mid_at' => 0, 'auto' => false, 'checkin' => '', 'was_dep' => '', 'was_arr' => '', 'ask' => ''];
             // An airline's own word is not written over by what a person
             // wrote; anything else fills in, and newer mail wins over older.
@@ -585,6 +616,65 @@ final class Trips
         $this->readings->askedAndAnswered($messageId);
     }
 
+    /** Legs the mail said the owner does not travel on: what is needed to know one again, no names. */
+    private const OTHERS = 'trips.others';
+
+    /** @return list<array{loc: string, number: string, at: ?int, seen: int}> */
+    private function othersLegs(): array
+    {
+        $list = json_decode((string) $this->store->get(self::OTHERS, '[]'), true);
+        return is_array($list) ? array_values(array_filter($list, 'is_array')) : [];
+    }
+
+    /**
+     * Which remembered leg of somebody else's [$leg] is, or null. The same
+     * confirmation code when both have one; otherwise the same number on
+     * about the same day (or with no day given).
+     *
+     * @param array<string, mixed> $leg
+     */
+    private function othersLeg(array $leg): ?int
+    {
+        foreach ($this->othersLegs() as $i => $o) {
+            $sameNumber = $leg['number'] !== '' && (string) ($o['number'] ?? '') === $leg['number'];
+            $oLoc = (string) ($o['loc'] ?? '');
+            if ($leg['loc'] !== '' && $oLoc !== '') {
+                if ($oLoc === $leg['loc'] && ($sameNumber || $leg['number'] === '' || (string) ($o['number'] ?? '') === '')) {
+                    return $i;
+                }
+                continue;
+            }
+            $oAt = is_int($o['at'] ?? null) ? $o['at'] : null;
+            $near = $leg['dep_at'] === null || $oAt === null || abs($oAt - $leg['dep_at']) <= self::SAME_LEG;
+            if ($sameNumber && $near) {
+                return $i;
+            }
+        }
+        return null;
+    }
+
+    /** @param array<string, mixed> $leg */
+    private function noteOthersLeg(array $leg, ?int $at): void
+    {
+        $list = $this->othersLegs();
+        $entry = ['loc' => (string) $leg['loc'], 'number' => (string) $leg['number'], 'at' => $leg['dep_at'], 'seen' => $this->store->now()];
+        if ($at !== null && isset($list[$at])) {
+            $entry['loc'] = $entry['loc'] !== '' ? $entry['loc'] : (string) ($list[$at]['loc'] ?? '');
+            $entry['at'] ??= is_int($list[$at]['at'] ?? null) ? $list[$at]['at'] : null;
+            $list[$at] = $entry;
+        } elseif ($entry['loc'] !== '' || $entry['number'] !== '') {
+            $list[] = $entry;
+        }
+        $this->store->set(self::OTHERS, (string) json_encode(array_slice($list, -60)));
+    }
+
+    private function forgetOthersLeg(int $at): void
+    {
+        $list = $this->othersLegs();
+        unset($list[$at]);
+        $this->store->set(self::OTHERS, (string) json_encode(array_values($list)));
+    }
+
     /**
      * The leg already kept that [$leg] is about, with its key; or a new key.
      *
@@ -705,6 +795,11 @@ final class Trips
                 $n += (int) $this->store->remove('timely', (string) $k);
                 $this->store->remove('cardfix', 'timely:' . $k);
             }
+        }
+        $others = $this->othersLegs();
+        $kept = array_values(array_filter($others, static fn (array $o): bool => (is_int($o['at'] ?? null) ? $o['at'] : (int) ($o['seen'] ?? 0) + 27 * 86400) + self::KEEP >= $now));
+        if (count($kept) !== count($others)) {
+            $this->store->set(self::OTHERS, (string) json_encode($kept));
         }
         foreach (['leg' => ['arr_at', 'dep_at'], 'booking' => ['end_at', 'start_at']] as $kind => [$end, $start]) {
             foreach ($this->store->itemsOf($kind) as $k => $item) {

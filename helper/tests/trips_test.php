@@ -17,7 +17,7 @@ $leg = static fn (string $number, string $from, string $to, string $departs, str
     'to_code' => $to, 'to_city' => ['RDU' => 'Raleigh/Durham', 'DFW' => 'Dallas/Fort Worth', 'LAX' => 'Los Angeles', 'CLT' => 'Charlotte', 'LGA' => 'New York LaGuardia'][$to] ?? '',
     'departs' => $departs, 'departs_zone' => ['RDU' => 'America/New_York', 'DFW' => 'America/Chicago', 'LAX' => 'America/Los_Angeles', 'CLT' => 'America/New_York', 'LGA' => 'America/New_York'][$from] ?? '',
     'arrives' => $arrives, 'arrives_zone' => ['RDU' => 'America/New_York', 'DFW' => 'America/Chicago', 'LAX' => 'America/Los_Angeles', 'CLT' => 'America/New_York', 'LGA' => 'America/New_York'][$to] ?? '',
-    'locator' => 'HEYLVT', 'was_departs' => '', 'was_arrives' => '',
+    'locator' => 'HEYLVT', 'was_departs' => '', 'was_arrives' => '', 'travelers' => [], 'owner_travels' => 'unknown',
 ];
 
 /** The fuller reading's answer. */
@@ -54,6 +54,55 @@ $nicole = ['From' => 'Nicole Gotlin <nicole@agency.example>', 'To' => 'me@exampl
 $at = static fn (string $local, string $zone): int => (new \DateTimeImmutable($local, new \DateTimeZone($zone)))->getTimestamp();
 
 return [
+    'a flight the owner booked for somebody else is kept off Travel, and so is later mail about it that names nobody' => function () use ($world, $read, $first, $leg, $found, $airline): void {
+        $others = ['travelers' => ['Dana Reyes'], 'owner_travels' => 'no', 'locator' => 'QQQ111'];
+        $answers = [
+            'Booked for Dana' => [$found([$leg('AA1201', 'RDU', 'DFW', '2026-11-20T07:05', '2026-11-20T09:10', $others)]), 'booking'],
+            'Time to check in' => [$found([$leg('AA1201', 'RDU', 'DFW', '', '', ['locator' => 'QQQ111'])], 'checkin_open'), 'check-in'],
+            'Your own trip' => [$found([$leg('AA2302', 'DFW', 'LAX', '2026-11-21T10:15', '2026-11-21T11:40', ['travelers' => ['Me Example'], 'owner_travels' => 'yes'])]), 'own'],
+            'Nobody named' => [$found([$leg('AA0455', 'LAX', 'CLT', '2026-11-24T13:00', '2026-11-24T20:45')]), 'unknown'],
+        ];
+        [$w, $trips] = $world(static function (string $email, bool $full) use ($answers, $first): array {
+            foreach ($answers as $subject => [$answer]) {
+                if (str_contains($email, $subject)) {
+                    return $full ? $answer : $first('travel', 'A flight is booked.');
+                }
+            }
+            return $first('none');
+        });
+        $w->arriveWith($airline + ['Subject' => 'Booked for Dana'], 'Guest 1: Dana Reyes. Confirmation QQQ111.');
+        same(1, $read($w, $trips));
+        same([], $w->store->itemsOf('leg'), 'somebody else is the passenger: no card');
+
+        // The invitation to check in for it names nobody: still not the owner's.
+        $w->later(3600);
+        $w->arriveWith($airline + ['Subject' => 'Time to check in'], 'Check in for AA1201. Confirmation QQQ111.');
+        same(1, $read($w, $trips));
+        same([], $w->store->itemsOf('leg'));
+
+        // The owner's own flight is kept, and one that names nobody is kept too.
+        $w->arriveWith($airline + ['Subject' => 'Your own trip'], 'Passenger: Me Example.');
+        $w->arriveWith($airline + ['Subject' => 'Nobody named'], 'Your flight is confirmed.');
+        same(2, $read($w, $trips));
+        same(['AA0455|2026-11-24|LAX|CLT', 'AA2302|2026-11-21|DFW|LAX'], array_keys($w->store->itemsOf('leg')));
+    },
+
+    'a flight already on the card comes off when its email is read again and names somebody else as the passenger' => function () use ($world, $read, $first, $leg, $found, $airline): void {
+        $mine = true;
+        [$w, $trips] = $world(static function (string $email, bool $full) use (&$mine, $first, $leg, $found): array {
+            return $full
+                ? $found([$leg('AA1201', 'RDU', 'DFW', '2026-11-20T07:05', '2026-11-20T09:10', $mine ? [] : ['travelers' => ['Dana Reyes'], 'owner_travels' => 'no'])])
+                : $first('travel', 'A flight is booked.');
+        });
+        $w->arriveWith($airline + ['Subject' => 'Your trip confirmation'], 'Guest 1: Dana Reyes.');
+        same(1, $read($w, $trips));
+        same(1, count($w->store->itemsOf('leg')));
+        $mine = false;
+        $w->store->db->run('UPDATE {readings} SET detail = ?, detail_tries = 0, detail_after = 0', [Trips::WANTED]);
+        same(1, $trips->work());
+        same([], $w->store->itemsOf('leg'));
+    },
+
     'a round trip in one email is kept as one leg for each flight, each with its own times in its own cities\' clocks' => function () use ($world, $read, $first, $leg, $found, $airline, $at): void {
         [$w, $trips] = $world(static fn (string $email, bool $full): array => $full ? $found([
             $leg('AA1201', 'RDU', 'DFW', '2026-11-20T07:05', '2026-11-20T09:10'),
