@@ -7,6 +7,7 @@ import '../../app/settings.dart';
 import '../../app/settings_navigation.dart';
 import '../../app/shortcuts.dart';
 import '../../app/time_format.dart';
+import '../../app/today_cards.dart';
 import '../../store/database.dart';
 import '../../store/helper_queries.dart';
 import '../phone/phone_parts.dart';
@@ -148,7 +149,7 @@ class _PhoneList extends ConsumerWidget {
 
   static const _groups = [
     ('You', [SettingsSection.accounts, SettingsSection.devices, SettingsSection.assistant]),
-    ('Look and alerts', [SettingsSection.appearance, SettingsSection.notifications, SettingsSection.privacy]),
+    ('Look and alerts', [SettingsSection.appearance, SettingsSection.todayPage, SettingsSection.notifications, SettingsSection.privacy]),
     ('Sorting', [SettingsSection.peopleGroups, SettingsSection.feeds]),
     ('Google', [SettingsSection.contacts, SettingsSection.calendar]),
     ('This app', [SettingsSection.about]),
@@ -159,7 +160,7 @@ class _PhoneList extends ConsumerWidget {
         SettingsSection.assistant || SettingsSection.notifications => PhoneTone.pink,
         SettingsSection.appearance => PhoneTone.yellow,
         SettingsSection.privacy || SettingsSection.calendar => PhoneTone.green,
-        SettingsSection.peopleGroups => PhoneTone.teal,
+        SettingsSection.peopleGroups || SettingsSection.todayPage => PhoneTone.teal,
         SettingsSection.feeds => PhoneTone.orange,
         SettingsSection.about => PhoneTone.red,
         _ => PhoneTone.plain,
@@ -220,6 +221,8 @@ class _Detail extends ConsumerWidget {
         return const AssistantDetail();
       case SettingsSection.appearance:
         return const _AppearanceDetail();
+      case SettingsSection.todayPage:
+        return const _TodayPageDetail();
       case SettingsSection.privacy:
         return const _PrivacyDetail();
       case SettingsSection.keyboard:
@@ -297,6 +300,44 @@ class _AppearanceDetail extends ConsumerWidget {
 }
 
 /// Spec 4.13: global remote-image toggle, aggregate stats, reset.
+/// Which parts of the Précis page are shown: one switch for each.
+class _TodayPageDetail extends ConsumerWidget {
+  const _TodayPageDetail();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final off = ref.watch(todayCardsOffProvider).value ?? const <String>{};
+    final text = Theme.of(context).textTheme;
+    final scheme = Theme.of(context).colorScheme;
+    return ListView(
+      children: [
+        Text(
+          'Choose what shows on the Précis page. A part that is off is off on every device. Nothing is deleted: the mail is still in Focus, Chats, Feed and the other pages.',
+          key: const ValueKey('today-cards-intro'),
+          style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: AppSpace.md),
+        GroupedList(
+          children: [
+            for (final c in TodayCard.values)
+              SwitchListTile(
+                key: ValueKey('today-card-switch-${c.id}'),
+                secondary: SetIcon(c.icon),
+                title: Text(c.title),
+                subtitle: Text(c.about),
+                value: !off.contains(c.id),
+                onChanged: (on) => ref.read(databaseProvider).setTodayCardOff(c.id, !on),
+              ),
+          ],
+        ),
+        const SizedBox(height: AppSpace.md),
+        Text('A part with nothing in it is not drawn, on or off.', style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant)),
+        const SizedBox(height: AppSpace.xl),
+      ],
+    );
+  }
+}
+
 class _PrivacyDetail extends ConsumerWidget {
   const _PrivacyDetail();
 

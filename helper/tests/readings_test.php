@@ -670,6 +670,87 @@ return [
         same([5, 2], [$s['made7'], $s['fixed7']]);
     },
 
+    'a dismissed sentence is not written again until something new is on the page, and then only from what is new' => function () use ($person, $renee, $news): void {
+        $w = new World();
+        $person($w);
+        $w->readings->setZone(-300);
+        $w->assistantOn();
+        $day = new \Precis\Day($w->store, $w->readings);
+        $w->claude->answer = static function (string $shown): array {
+            if (str_contains($shown, 'Needs them (')) {
+                return ['sentence' => str_contains($shown, 'Already told') ? 'Your subscription renews Friday.' : 'Renee needs your yes or no.'];
+            }
+            return str_contains($shown, 'Daily #')
+                ? ['line' => 'Your subscription renews Friday.', 'thing' => 'Pollstar subscription.', 'needs_owner' => false, 'ask' => '', 'due' => '', 'place' => 'feed', 'know' => true, 'reasons' => ['About your account.']]
+                : ['line' => 'Renee asks for a yes or no on March 14.', 'needs_owner' => true, 'ask' => 'Say yes or no to Charlotte, March 14.', 'due' => '', 'place' => 'none', 'reasons' => ['It asks you a question.']];
+        };
+        $w->arriveWith($renee + ['Message-ID' => '<a@x>'], 'Yes or no on March 14?');
+        $w->readings->plan();
+        $w->readings->work();
+        check($day->refresh());
+        $first = $w->store->item('day', 'today');
+        same('Renee needs your yes or no.', $first['text']);
+
+        // Dismissed on a device. Hours pass, and the day turns: nothing new is on the page, so nothing is written.
+        $w->sync->push(1, [['kind' => 'pref', 'k' => 'day', 'data' => ['dismissed' => $first['at']]]]);
+        $n = count($w->claude->readings());
+        $w->later(7200);
+        same(false, $day->refresh());
+        $w->later(86400);
+        same(false, $day->refresh(), 'a new day is not something new');
+        same($n, count($w->claude->readings()), 'the assistant is not asked');
+        same($first['at'], $w->store->item('day', 'today')['at'], 'the dismissed sentence is not replaced');
+
+        // Something new: the sentence is written from that alone.
+        $b = $w->arriveWith($news(1), 'Your subscription renews Friday.');
+        $w->readings->plan();
+        $w->readings->work();
+        $n = count($w->claude->readings());
+        $w->later(1300);
+        check($day->refresh());
+        $shown = (string) $w->claude->readings()[$n]['body']['messages'][0]['content'];
+        check(!str_contains($shown, 'Renee'), 'what was told is not shown to the assistant again');
+        check(str_contains($shown, 'Needs them (0):'));
+        check(str_contains($shown, '- nothing new'));
+        check(str_contains($shown, 'Already told, not to be mentioned or counted: 1 other email that still needs them.'));
+        check(str_contains($shown, 'Pollstar Daily'));
+        $second = $w->store->item('day', 'today');
+        same('Your subscription renews Friday.', $second['text']);
+
+        // The new thing is finished: nothing new is left, so that sentence comes down, and the old one is not written again.
+        $w->sync->push(1, [['kind' => 'done', 'k' => $b, 'data' => ['at' => $w->clock->now]]]);
+        $w->later(1300);
+        $n = count($w->claude->readings());
+        check($day->refresh());
+        same('', $w->store->item('day', 'today')['text']);
+        same($n, count($w->claude->readings()));
+
+        // The same when the second sentence is dismissed too: both are told.
+        $w->later(1300);
+        $w->arriveWith($news(2), 'Your subscription renews Friday.');
+        $w->readings->plan();
+        $w->readings->work();
+        $w->later(1300);
+        check($day->refresh());
+        $third = $w->store->item('day', 'today');
+        $w->sync->push(1, [['kind' => 'pref', 'k' => 'day', 'data' => ['dismissed' => $third['at']]]]);
+        $w->later(1300);
+        same(false, $day->refresh());
+        same($third['at'], $w->store->item('day', 'today')['at']);
+
+        // "Undo" on the device: what that dismissal told may be said again.
+        $w->sync->push(1, [['kind' => 'pref', 'k' => 'day', 'data' => ['dismissed' => 0]]]);
+        $w->arriveWith($renee + ['Message-ID' => '<d@x>'], 'And one more: yes or no?');
+        $w->readings->plan();
+        $w->readings->work();
+        $n = count($w->claude->readings());
+        $w->later(1300);
+        check($day->refresh());
+        $shown = (string) $w->claude->readings()[$n]['body']['messages'][0]['content'];
+        check(str_contains($shown, 'Daily #2') || str_contains($shown, 'Pollstar Daily'), 'the undone one is on the list again');
+        check(str_contains($shown, 'Already told, not to be mentioned or counted: 1 other email that still needs them.'), 'the first dismissal still holds');
+    },
+
     'the sentence at the top of Today is written from the lines below it, and only when they change' => function () use ($person, $renee, $news): void {
         $w = new World();
         $person($w);

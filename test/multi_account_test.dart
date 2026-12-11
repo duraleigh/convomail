@@ -147,7 +147,9 @@ void main() {
       // Sarah's row in work scope shows only the work message.
       await tester.tap(find.text('Sarah Chen'));
       await tester.pumpAndSettle();
-      // Its only message, the newest, opens with the chat.
+      // Its only thread is opened with a tap.
+      await tester.tap(find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('thread-card-')).first);
+      await tester.pumpAndSettle();
       expect(find.byType(MessageCard), findsOneWidget, reason: 'only the work-account message in work scope');
       expect(find.textContaining('via clay@work.com'), findsOneWidget);
 

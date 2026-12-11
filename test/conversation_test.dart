@@ -116,23 +116,25 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('opening a chat shows its newest message in full; older ones open on a click as single lines', (tester) async {
+  testWidgets('opening a chat shows every thread closed; a tap opens one', (tester) async {
     // A newer message in the Design review thread, so its card holds an
     // older message too.
     final folder = (await db.select(db.folders).get()).first;
     final day = (await db.messageById(sarahMsg2))!.date!;
-    await seedMessage(accountId: folder.accountId, folderId: folder.id, uid: 20, from: 'sarah@x.com', fromName: 'Sarah Chen', subject: 'Re: Design review', date: day.add(const Duration(hours: 3)), messageId: '<z@x>', inReplyTo: '<a@x>', text: 'Newest words here');
+    final newestId = await seedMessage(accountId: folder.accountId, folderId: folder.id, uid: 20, from: 'sarah@x.com', fromName: 'Sarah Chen', subject: 'Re: Design review', date: day.add(const Duration(hours: 3)), messageId: '<z@x>', inReplyTo: '<a@x>', text: 'Newest words here');
     await db.rebuildMissingThreads();
     await openSarah(tester);
 
-    expect(find.textContaining('Newest words here'), findsWidgets, reason: 'the newest message is open in full');
-    final older = (await db.select(db.messages).get()).firstWhere((m) => m.id == sarahMsg2);
-    expect(find.byKey(ValueKey('collapsed-message-${older.id}')), findsOneWidget, reason: 'an older one in the same card is one line');
+    expect(find.textContaining('Newest words here'), findsNothing, reason: 'nothing is open when the chat opens');
     expect(find.textContaining('Final version attached'), findsNothing);
+    expect(find.textContaining('Free at noon?', findRichText: true).hitTestable(), findsNothing, reason: 'not the newest thread either');
+    expect((await db.messageById(newestId))!.isSeen, isFalse, reason: 'and nothing is marked read');
 
-    await tester.tap(find.byKey(ValueKey('collapsed-message-${older.id}')));
+    await tester.tap(find.byKey(ValueKey('thread-card-$newestId')));
     await tester.pumpAndSettle();
+    expect(find.textContaining('Newest words here'), findsWidgets);
     expect(find.textContaining('Final version attached'), findsOneWidget);
+    expect((await db.messageById(newestId))!.isSeen, isTrue, reason: 'opening it reads it');
 
     // Collapsing the card is not undone while the chat stays open.
     await tester.tap(find.descendant(of: find.byType(ConversationPane), matching: find.text('Re: Design review')).first);
@@ -145,6 +147,8 @@ void main() {
     await openSarah(tester);
     final lunch = (await db.select(db.messages).get()).firstWhere((m) => m.subject == 'Lunch?');
     expect(find.byKey(ValueKey('message-details-${lunch.id}')), findsNothing);
+    await tester.tap(find.byKey(ValueKey('thread-card-${lunch.id}')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(ValueKey('message-details-toggle-${lunch.id}')));
     await tester.pumpAndSettle();
     final details = find.byKey(ValueKey('message-details-${lunch.id}'));
@@ -262,9 +266,13 @@ void main() {
     );
     await db.rebuildMissingThreads();
     await openSarah(tester);
+    await tester.tap(find.byKey(ValueKey('thread-card-$id')));
+    await tester.pumpAndSettle();
     expect(find.textContaining('Newest words here', findRichText: true), findsWidgets);
     expect(find.textContaining('Copied older words', findRichText: true), findsNothing);
 
+    await tester.ensureVisible(find.byKey(ValueKey('earlier-mail-$id')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(ValueKey('earlier-mail-$id')));
     await tester.pumpAndSettle();
     expect(find.textContaining('Copied older words', findRichText: true), findsWidgets);
@@ -275,10 +283,12 @@ void main() {
     await teardown(tester);
   });
 
-  testWidgets('a plain-text message renders escaped, and opening the chat reads its newest message', (tester) async {
+  testWidgets('a plain-text message renders escaped, and opening its thread reads it', (tester) async {
     expect((await db.select(db.messages).get()).firstWhere((m) => m.subject == 'Lunch?').isSeen, isFalse);
     await openSarah(tester);
-    expect(find.textContaining('Free at noon?'), findsWidgets, reason: 'Lunch? is the newest, so it opens with the chat');
+    await tester.tap(find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('thread-card-')).first);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Free at noon?'), findsWidgets, reason: 'Lunch? is the newest: the first thread in the list');
     expect((await db.select(db.messages).get()).firstWhere((m) => m.subject == 'Lunch?').isSeen, isTrue);
     final container = ProviderScope.containerOf(tester.element(find.byType(AppShell)));
     expect(container.read(selectedRowProvider), 'c:sarah@x.com');

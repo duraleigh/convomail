@@ -43,6 +43,7 @@ const IconData _contacts = IconData(0xe0ba, fontFamily: _f);
 const IconData _content_copy = IconData(0xe14d, fontFamily: _f);
 const IconData _crop_square = IconData(0xe3c6, fontFamily: _f);
 const IconData _dark_mode = IconData(0xe51c, fontFamily: _f);
+const IconData _dashboard_customize = IconData(0xe99b, fontFamily: _f);
 const IconData _delete_outline = IconData(0xe92e, fontFamily: _f);
 const IconData _description = IconData(0xe873, fontFamily: _f);
 const IconData _devices = IconData(0xe326, fontFamily: _f);
@@ -237,6 +238,7 @@ IconData? symbolFor(IconData icon) {
     0xf66c => _content_copy, // content_copy_rounded
     0xf68a => _crop_square, // crop_square_rounded
     0xef9f => _dark_mode, // dark_mode_outlined
+    0xefa0 => _dashboard_customize, // dashboard_customize_outlined
     0xf696 => _delete_outline, // delete_outline_rounded
     0xefae => _description, // description_outlined
     0xf6a7 => _devices, // devices_other_rounded

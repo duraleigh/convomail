@@ -53,6 +53,10 @@ class HelperEntry {
 }
 
 int? _secs(DateTime? t) => t == null ? null : t.millisecondsSinceEpoch ~/ 1000;
+/// The parts of the Précis page the user turned off (a list of their ids).
+/// The same on every device.
+const kTodayCardsOff = 'today.cardsOff';
+
 /// The setting that holds the sentence for the top of Today, as the
 /// helper last sent it.
 const kDaySentence = 'helper.day';
@@ -116,9 +120,19 @@ extension HelperQueries on AppDatabase {
     }
   }
 
+  /// Turns a part of the Précis page off ([off] true) or back on, here and
+  /// on every other device. Nothing else changes: the mail stays where it is.
+  Future<void> setTodayCardOff(String id, bool off) async {
+    final set = {...decodeFyiOff(await getSetting(kTodayCardsOff))};
+    if (off ? !set.add(id) : !set.remove(id)) return;
+    final list = set.toList()..sort();
+    await putSetting(kTodayCardsOff, jsonEncode(list));
+    await noteForHelper('pref', 'cards', {'off': list});
+  }
+
   /// Dismisses the sentence at the top of Today that was written at [at]:
   /// it goes away here and on every other device, and comes back only when
-  /// the assistant writes a new one. With [at] null, brings it back.
+  /// there is something new to say. With [at] null, brings it back.
   Future<void> dismissDaySentence(DateTime? at) async {
     final secs = at == null ? 0 : at.millisecondsSinceEpoch ~/ 1000;
     await putSetting(kDayDismissed, at == null ? '' : '$secs');
@@ -587,6 +601,8 @@ extension HelperQueries on AppDatabase {
         if (k == 'day') await putSetting(kDayDismissed, deleted ? '' : '${(data['dismissed'] as num?)?.toInt() ?? ''}');
         // 12-hour or 24-hour clock, chosen on another device.
         if (k == 'clock') await putSetting(kClockFormat, deleted ? '' : (data['h24'] == true ? '24' : '12'));
+        // Parts of the Précis page turned off or on, on another device.
+        if (k == 'cards') await putSetting(kTodayCardsOff, deleted ? '' : jsonEncode([for (final x in (data['off'] is List ? data['off'] as List : const [])) if (x is String) x]));
         // What was said not to belong under FYI, on another device.
         if (k == 'fyioff') await putSetting(kFyiOff, deleted ? '' : jsonEncode([for (final x in (data['list'] is List ? data['list'] as List : const [])) if (x is String) x]));
         return const {};

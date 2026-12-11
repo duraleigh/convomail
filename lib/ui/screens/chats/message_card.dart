@@ -203,7 +203,7 @@ class MessageCard extends ConsumerWidget {
               // The pictures notice is for Feeds only; mail from people just
               // shows its pictures.
               if (r.sanitized.hasRemoteContent && message.classification == 'feeds') _PrivacyStrip(message: message, rendered: r),
-              if (r.sanitized.hasRemoteContent && message.classification == 'feeds') const SizedBox(height: AppSpace.sm),
+              if (r.sanitized.hasRemoteContent && message.classification == 'feeds') SizedBox(height: PhoneLook.of(context) != null ? 2 : AppSpace.sm),
               if (r.isPlainText && !r.sanitized.hasRemoteContent)
                 PlainTextBody(text: r.text, highlight: ref.watch(conversationHighlightProvider))
               // Simple mail prints straight into the conversation; only
@@ -429,6 +429,52 @@ class _PrivacyStripState extends ConsumerState<_PrivacyStrip> {
         ? '${s.remote.length} remote image${s.remote.length == 1 ? '' : 's'} blocked${trackers > 0 ? ' · $trackers tracker${trackers == 1 ? '' : 's'}' : ''}'
         : 'Remote images loaded for this message${trackers > 0 ? ' · $trackers tracker${trackers == 1 ? '' : 's'} can see you read it' : ''}';
 
+    if (PhoneLook.of(context) != null) {
+      // One small grey line: what is held back, and a word to show it. A
+      // tap on the words lists where the pictures would come from.
+      final grey = TextStyle(fontSize: 12, height: 1.2, color: scheme.onSurfaceVariant);
+      final link = TextStyle(fontSize: 12, height: 1.2, fontWeight: FontWeight.w500, color: scheme.primary);
+      final n = s.remote.length;
+      final words = blocked ? '$n picture${n == 1 ? '' : 's'} not loaded${trackers > 0 ? ' · $trackers tracker${trackers == 1 ? '' : 's'}' : ''}' : 'Pictures loaded${trackers > 0 ? ' · $trackers tracker${trackers == 1 ? '' : 's'}' : ''}';
+      return Column(
+        key: const ValueKey('pictures-line'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: 28,
+            child: Row(
+              children: [
+                Expanded(
+                  child: InkWell(
+                    key: const ValueKey('pictures-hosts'),
+                    onTap: () => setState(() => _showHosts = !_showHosts),
+                    child: Row(
+                      children: [
+                        AppIcon(blocked ? Icons.shield_outlined : Icons.visibility_outlined, size: 14, color: scheme.onSurfaceVariant),
+                        const SizedBox(width: 6),
+                        Flexible(child: Text(words, maxLines: 1, overflow: TextOverflow.ellipsis, style: grey)),
+                      ],
+                    ),
+                  ),
+                ),
+                InkWell(
+                  key: const ValueKey('pictures-toggle'),
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => ref.read(databaseProvider).setImagesAllowed(widget.message.id, blocked),
+                  child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6), child: Text(blocked ? 'Show' : 'Hide', style: link)),
+                ),
+              ],
+            ),
+          ),
+          if (_showHosts)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 8, 6),
+              child: Text({for (final r in s.remote) r.host}.join(', '), key: const ValueKey('pictures-host-list'), style: grey),
+            ),
+        ],
+      );
+    }
     return Container(
       decoration: BoxDecoration(color: blocked ? scheme.secondaryContainer : scheme.tertiaryContainer, borderRadius: BorderRadius.circular(AppShapes.md)),
       padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),

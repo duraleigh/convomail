@@ -14,6 +14,7 @@ import '../../app/people_state.dart';
 import '../../app/settings_navigation.dart';
 import '../../app/time_format.dart';
 import '../../app/timely_state.dart';
+import '../../app/today_cards.dart';
 import '../../helper/helper_sync.dart';
 import '../../store/database.dart';
 import '../../store/done_queries.dart';
@@ -158,35 +159,46 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     final openThread = ref.watch(openThreadProvider);
     final phone = isCompactLayout(context, ref);
     final gmail = PhoneLook.of(context) != null;
+    // The parts turned off in Settings are not on the page at all.
+    final off = ref.watch(todayCardsOffProvider).value ?? const <String>{};
+    bool on(TodayCard c) => !off.contains(c.id);
     // A card with nothing in it is not drawn (only Schedule is). With nothing
     // in the whole left column, the right column is the page.
-    final leftHasSomething =
-        (ref.watch(focusMailProvider).value ?? const <MailItem>[]).isNotEmpty || _goodToKnowItems(ref).isNotEmpty || (ref.watch(waitingOnProvider).value ?? const <WaitingItem>[]).isNotEmpty;
+    final leftHasSomething = (on(TodayCard.needsYou) && (ref.watch(focusMailProvider).value ?? const <MailItem>[]).isNotEmpty) ||
+        (on(TodayCard.goodToKnow) && _goodToKnowItems(ref).isNotEmpty) ||
+        (on(TodayCard.waitingOn) && (ref.watch(waitingOnProvider).value ?? const <WaitingItem>[]).isNotEmpty);
     // Nothing on the whole page, and nothing on the calendar: it says so,
     // and says what will show here.
     final cards = ref.watch(helperCardsProvider).value ?? const <HelperCard>[];
     final assistant = ref.watch(readingsShownProvider).value ?? false;
+    final timely = ref.watch(timelyItemsProvider).value ?? const [];
     final quiet = !leftHasSomething &&
-        timelyDue(ref.watch(timelyItemsProvider).value ?? const [], now).isEmpty &&
-        (!assistant || (travelNow(cards, now).isEmpty && bookingsNow(cards, now).isEmpty)) &&
-        (ref.watch(laterRowsProvider).value ?? const <LaterRow>[]).isEmpty &&
-        (ref.watch(openRemindersProvider).value ?? const <Reminder>[]).isEmpty &&
-        (ref.watch(focusLaterProvider).value ?? const <MailItem>[]).isEmpty &&
-        (ref.watch(doneTodayProvider).value ?? const <DoneItem>[]).isEmpty &&
-        scheduleNow(ref.watch(todayEventsProvider).value ?? const <PlannerEvent>[], now).isEmpty;
+        [for (final c in FyiCard.values) if (!off.contains(c.id)) ...timelyDue(timely, now, card: c)].isEmpty &&
+        (!assistant || ((!on(TodayCard.travel) || travelNow(cards, now).isEmpty) && (!on(TodayCard.bookings) || bookingsNow(cards, now).isEmpty))) &&
+        (!on(TodayCard.later) ||
+            ((ref.watch(laterRowsProvider).value ?? const <LaterRow>[]).isEmpty &&
+                (ref.watch(openRemindersProvider).value ?? const <Reminder>[]).isEmpty &&
+                (ref.watch(focusLaterProvider).value ?? const <MailItem>[]).isEmpty)) &&
+        (!on(TodayCard.done) || (ref.watch(doneTodayProvider).value ?? const <DoneItem>[]).isEmpty) &&
+        (!on(TodayCard.schedule) || scheduleNow(ref.watch(todayEventsProvider).value ?? const <PlannerEvent>[], now).isEmpty);
 
     return LayoutBuilder(
       builder: (context, box) {
         final two = box.maxWidth >= 860 && leftHasSomething;
-        final left = [const _NeedsYou(), const _GoodToKnow(), const _WaitingOn()];
+        final left = [
+          if (on(TodayCard.needsYou)) const _NeedsYou(),
+          if (on(TodayCard.goodToKnow)) const _GoodToKnow(),
+          if (on(TodayCard.waitingOn)) const _WaitingOn(),
+        ];
         final right = [
-          const _Schedule(),
-          const _Fyi(FyiCard.otp),
-          const _Travel(),
-          const _Bookings(),
-          for (final c in const [FyiCard.deliveries, FyiCard.payments, FyiCard.fyi]) _Fyi(c),
-          const _Later(),
-          const _Done(),
+          if (on(TodayCard.schedule)) const _Schedule(),
+          if (on(TodayCard.otp)) const _Fyi(FyiCard.otp),
+          if (on(TodayCard.travel)) const _Travel(),
+          if (on(TodayCard.bookings)) const _Bookings(),
+          for (final c in const [FyiCard.deliveries, FyiCard.payments, FyiCard.fyi])
+            if (!off.contains(c.id)) _Fyi(c),
+          if (on(TodayCard.later)) const _Later(),
+          if (on(TodayCard.done)) const _Done(),
         ];
         return Stack(
           children: [
@@ -257,7 +269,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                           const _UpToDate(),
                         ],
                       ),
-                    const _Sentence(),
+                    if (on(TodayCard.lede)) const _Sentence(),
                     if (!gmail) const SizedBox(height: AppSpace.lg),
                     if (two)
                       Row(
@@ -626,7 +638,7 @@ class _Sentence extends ConsumerWidget {
                   onPressed: () {
                     final db = ref.read(databaseProvider);
                     db.dismissDaySentence(s.at);
-                    sayDone(context, 'Dismissed. It comes back when the next one is written.', undo: () => db.dismissDaySentence(null));
+                    sayDone(context, 'Dismissed. It comes back when there is something new.', undo: () => db.dismissDaySentence(null));
                   },
                 ),
               ],
@@ -677,7 +689,7 @@ class _Sentence extends ConsumerWidget {
                 ],
               ),
             ),
-            // Dismiss: it goes away here and on your other devices, until the next one is written.
+            // Dismiss: it goes away here and on your other devices, until there is something new to say.
             IconButton(
               key: const ValueKey('today-sentence-dismiss'),
               tooltip: 'Dismiss',
@@ -691,7 +703,7 @@ class _Sentence extends ConsumerWidget {
                 messenger.showSnackBar(SnackBar(
                   persist: false,
                   duration: const Duration(seconds: 8),
-                  content: const Text('Dismissed. It comes back when the next one is written.'),
+                  content: const Text('Dismissed. It comes back when there is something new.'),
                   behavior: SnackBarBehavior.floating,
                   action: SnackBarAction(label: 'Undo', onPressed: () => db.dismissDaySentence(null)),
                 ));

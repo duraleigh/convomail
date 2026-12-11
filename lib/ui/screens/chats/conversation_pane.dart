@@ -48,8 +48,8 @@ class ConversationPane extends ConsumerWidget {
       _autoFilesOpened = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => ref.read(filesPanelOpenProvider.notifier).open());
     }
-    // Opening a chat shows its newest message in full; everything else
-    // stays collapsed until clicked.
+    // Opening a chat shows every thread closed, one line each; one opens
+    // (and is marked read) when it is tapped.
     ref.listen(selectedRowMessagesProvider, (prev, next) {
       // While loading, the value is still the previous chat's list.
       if (next.isLoading) return;
@@ -57,11 +57,8 @@ class ConversationPane extends ConsumerWidget {
       final key = ref.read(selectedRowProvider);
       if (list == null || list.isEmpty || key == null || ref.read(_newestOpenedForProvider) == key) return;
       ref.read(_newestOpenedForProvider.notifier).set(key);
-      // The rest of the chat's recent mail downloads behind it.
-      unawaited(prefetchBodies((id) => ref.read(messageBodyProvider(id).future), list.skip(1)));
-      final newest = list.first;
-      ref.read(expandedMessagesProvider.notifier).expand(newest.id);
-      if (!newest.isSeen && !newest.isFromMe) ref.read(rowActionsProvider).markMessageRead(newest.id);
+      // The chat's recent mail downloads behind the list, ready to open.
+      unawaited(prefetchBodies((id) => ref.read(messageBodyProvider(id).future), list));
     });
     ref.listen(selectedRowProvider, (prev, next) {
       if (prev != next) {
@@ -464,6 +461,7 @@ class _ThreadCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             InkWell(
+              key: ValueKey('thread-card-${newest.id}'),
               onTap: onToggle,
               child: Padding(
                 padding: look != null ? const EdgeInsets.fromLTRB(16, 12, 4, 12) : const EdgeInsets.fromLTRB(14, 12, 12, 12),

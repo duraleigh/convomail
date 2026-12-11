@@ -8,6 +8,7 @@ enum SettingsSection {
   devices('Your devices', Icons.devices_other_rounded),
   assistant('The assistant and its cost', Icons.auto_awesome_outlined),
   appearance('Appearance', Icons.palette_outlined),
+  todayPage('The Précis page', Icons.dashboard_customize_outlined),
   notifications('Notifications', Icons.notifications_outlined),
   privacy('Privacy', Icons.shield_outlined),
   peopleGroups('People Groups', Icons.group_outlined),

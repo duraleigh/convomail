@@ -992,7 +992,8 @@ void main() {
       await pumpApp(tester);
       await tester.tap(find.text('Sarah Chen'));
       await tester.pumpAndSettle();
-      // The newest message (Lunch?) opens with the chat.
+      // The newest thread (Lunch?) is opened with a tap.
+      await tester.tap(find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('thread-card-')).first);
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('More'));
       await tester.pumpAndSettle();
@@ -1017,7 +1018,8 @@ void main() {
       await pumpApp(tester);
       await tester.tap(find.text('Sarah Chen'));
       await tester.pumpAndSettle();
-      // The newest message (Lunch?) opens with the chat.
+      // The newest thread (Lunch?) is opened with a tap.
+      await tester.tap(find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('thread-card-')).first);
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('More'));
       await tester.pumpAndSettle();
