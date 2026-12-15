@@ -120,6 +120,34 @@ return [
         same(1, count($w->claude->readings()));
     },
 
+    'the coming bookings and trips of the owner are shown with an email, so a deadline can be counted on the clock of whoever asks' => function () use ($person, $renee): void {
+        $w = new World();
+        $person($w);
+        $w->readings->setZone(-300);
+        $w->assistantOn();
+        $w->claude->answer = static fn (): array => ['line' => 'The venue wants the letter back today.', 'needs_owner' => true, 'ask' => 'Send the letter back.', 'due' => '2026-11-10T20:00', 'place' => 'none', 'reasons' => ['They are in Las Vegas, so the end of their day is 20:00 for you.']];
+        $now = $w->store->now();
+        $w->arriveWith($renee, 'The Marlow Room wants it back by this evening.');
+        $w->readings->plan();
+        same(1, $w->readings->work());
+        check(!str_contains((string) $w->claude->readings()[0]['body']['messages'][0]['content'], 'coming trips and bookings'), 'with nothing booked, nothing is said about it');
+
+        $w->store->put('booking', 'b1', ['type' => 'hotel', 'name' => 'The Marlow Room Hotel', 'place' => 'Las Vegas, NV', 'address' => '', 'zone' => 'America/Los_Angeles', 'starts' => '2026-11-12', 'ends' => '2026-11-15', 'start_at' => $now + 2 * 86400, 'end_at' => $now + 5 * 86400, 'state' => 'confirmed']);
+        $w->store->put('booking', 'b2', ['type' => 'hotel', 'name' => 'Called Off Inn', 'place' => 'Reno, NV', 'zone' => 'America/Los_Angeles', 'starts' => '2026-11-12', 'ends' => '2026-11-13', 'start_at' => $now + 2 * 86400, 'end_at' => $now + 3 * 86400, 'state' => 'cancelled']);
+        $w->store->put('booking', 'b3', ['type' => 'hotel', 'name' => 'Far Off Lodge', 'place' => 'Boise, ID', 'zone' => '', 'starts' => '2027-03-01', 'ends' => '2027-03-02', 'start_at' => $now + 100 * 86400, 'end_at' => $now + 101 * 86400, 'state' => 'confirmed']);
+        $w->store->put('booking', 'b4', ['type' => 'hotel', 'name' => 'Long Gone Suites', 'place' => 'Tulsa, OK', 'zone' => '', 'starts' => '2026-10-01', 'ends' => '2026-10-02', 'start_at' => $now - 40 * 86400, 'end_at' => $now - 39 * 86400, 'state' => 'confirmed']);
+        $w->store->put('leg', 'l1', ['mode' => 'flight', 'tc' => 'LAS', 'tcity' => 'Las Vegas', 'az' => 'America/Los_Angeles', 'arr' => '2026-11-12T13:05', 'arr_at' => $now + 2 * 86400 + 3600, 'dep_at' => $now + 2 * 86400 - 5 * 3600, 'state' => '']);
+        same(['- The Marlow Room Hotel: Las Vegas, NV [clock: America/Los_Angeles] (2026-11-12 to 2026-11-15)', '- Journey to Las Vegas (LAS) [clock: America/Los_Angeles] (2026-11-12)'], $w->readings->places($now));
+
+        $w->arriveWith($renee, 'The Marlow Room still wants it back by this evening.');
+        $w->readings->plan();
+        same(1, $w->readings->work());
+        $shown = (string) $w->claude->readings()[1]['body']['messages'][0]['content'];
+        check(str_contains($shown, "The owner's coming trips and bookings (only to tell where a place named in the email is):\n- The Marlow Room Hotel: Las Vegas, NV [clock: America/Los_Angeles] (2026-11-12 to 2026-11-15)\n- Journey to Las Vegas (LAS)"));
+        check(!str_contains($shown, 'Called Off Inn') && !str_contains($shown, 'Far Off Lodge') && !str_contains($shown, 'Long Gone Suites'), 'cancelled, far off and long past are left out');
+        check(strpos($shown, 'coming trips and bookings') < strpos($shown, 'Text (the email to report on'), 'the email itself stays last');
+    },
+
     'a reading: the assistant is shown the new words only, and its answer reaches devices' => function () use ($person, $renee): void {
         $w = new World();
         $person($w);
@@ -585,6 +613,9 @@ return [
         // The rule is in what the assistant is told, for mail received and mail sent.
         check(str_contains(Readings::INSTRUCTIONS, 'Never take a name from the Subject') && str_contains(Readings::INSTRUCTIONS, 'keep the email\'s own word'));
         check(str_contains(Readings::SENT_INSTRUCTIONS, 'never take a name from it'));
+        // A deadline ends with the asker's day, and is written on the owner's clock.
+        check(str_contains(Readings::INSTRUCTIONS, 'a deadline ends when the day ends for whoever needs the thing') && str_contains(Readings::INSTRUCTIONS, 'then write that same moment on the owner\'s clock'));
+        check(str_contains(Readings::INSTRUCTIONS, 'When neither the words nor those lines say where they are, use the owner\'s clock'));
 
         $w = new World();
         $person($w, 'marya@tour.example');

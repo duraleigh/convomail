@@ -56,7 +56,7 @@ final class Readings
 
         ask: When needs_owner is true, what the owner should do, as a short instruction of at most 90 characters that starts with a verb. Good: "Say yes or no to Charlotte, March 14." "Update the card on file." When needs_owner is false, an empty string.
 
-        due: When needs_owner is true and the email states, or clearly implies, when it is needed by, that moment as local time written YYYY-MM-DDTHH:MM, worked out from the day the email was sent. A day with no time is 17:00 on that day. The deadline may have been set in an earlier email of the same thread: when earlier emails are shown and one of them sets a deadline that still applies to what is asked now, use it, and say in a reason where it came from ("The deadline was set in the email of November 3."). Otherwise an empty string. Never invent one.
+        due: When needs_owner is true and the email states, or clearly implies, when it is needed by, that moment on the owner's clock (the "Now" line shows it, and how far it is from UTC) written YYYY-MM-DDTHH:MM, worked out from the day the email was sent. A day with no time is 17:00 on that day, and so is "today", "by the end of the day", "by close of business", "this evening" and "tonight": always 17:00, never 18:00 or 23:59. Whose day it is: a deadline ends when the day ends for whoever needs the thing, and they may not be where the owner is. When the words you were shown say where they are (a city, a state, a country, a venue or a company named with its place, or a named time zone), or when a line under "The owner's coming trips and bookings" shows where a venue, a hotel or a company named in the email is, work out the day and the hour on their clock first, then write that same moment on the owner's clock. Good: the owner is at UTC-05:00 and a venue in Las Vegas wants it "by the end of the day" or "by this evening": that is 17:00 in Las Vegas, written T20:00. "By 3 PM Pacific" for that owner is written T18:00. Those lines are there for this one question only: never report a trip or a booking from them, and never take a name, a date or anything else from them. When neither the words nor those lines say where they are, use the owner's clock; never guess a place from a person's name, a phone number or an email address. When you used a clock that is not the owner's, say so in a reason ("They are in Las Vegas, so the end of their day is 20:00 for you."). The deadline may have been set in an earlier email of the same thread: when earlier emails are shown and one of them sets a deadline that still applies to what is asked now, use it, and say in a reason where it came from ("The deadline was set in the email of November 3."). Otherwise an empty string. Never invent one.
 
         place: Only for email that is not from a person. "feed" when it is worth the owner knowing: something about their own accounts, orders, bills, trips, bookings, appointments, security or documents, or a notice from a service they use that tells them something specific about their own business. "noise" when it is advertising, a sale or an offer, a nudge to buy, upgrade or come back, social-network chatter, a general newsletter or digest, a survey or review request, or a product announcement. For email from a person, "none".
 
@@ -115,6 +115,11 @@ final class Readings
     private const EARLIER_EACH = 500;
     private const EARLIER_ALL = 3000;
     private const EARLIER_COUNT = 6;
+
+    /** How many of the owner's coming trips and bookings are shown with an email, and how far ahead and back they are taken from. */
+    private const PLACES = 8;
+    private const PLACES_AHEAD = 60 * 86400;
+    private const PLACES_AFTER = 2 * 86400;
 
     public const SHAPE = [
         'type' => 'object',
@@ -632,6 +637,44 @@ final class Readings
      * @param array<string, mixed> $e a row of emails
      * @return array{prompt: string, person: bool, mine: bool, answered: bool, zone: int, chars: int, earlier: int}|null
      */
+    /**
+     * The owner's own coming bookings and journeys, one short line each. They
+     * are shown with an email for one reason: so that the assistant can tell
+     * where a venue or a company named in it is, and so on whose clock a
+     * deadline ends.
+     *
+     * @return list<string>
+     */
+    public function places(int $now): array
+    {
+        $day = static fn (mixed $when): string => substr((string) $when, 0, 10);
+        $rows = [];
+        foreach ($this->store->itemsOf('booking') as $b) {
+            $start = isset($b['start_at']) ? (int) $b['start_at'] : null;
+            $end = isset($b['end_at']) ? (int) $b['end_at'] : $start;
+            $name = trim((string) ($b['name'] ?? ''));
+            $where = implode(', ', array_filter([trim((string) ($b['place'] ?? '')), trim((string) ($b['address'] ?? ''))], static fn (string $w): bool => $w !== ''));
+            if ($start === null || ($b['state'] ?? '') === 'cancelled' || $name === '' || $where === '' || $end < $now - self::PLACES_AFTER || $start > $now + self::PLACES_AHEAD) {
+                continue;
+            }
+            $zone = (string) ($b['zone'] ?? '');
+            $ends = $day($b['ends'] ?? '');
+            $rows[] = [$start, '- ' . $name . ': ' . $where . ($zone === '' ? '' : ' [clock: ' . $zone . ']') . ' (' . $day($b['starts'] ?? '') . ($ends === '' || $ends === $day($b['starts'] ?? '') ? '' : ' to ' . $ends) . ')'];
+        }
+        foreach ($this->store->itemsOf('leg') as $l) {
+            $at = isset($l['arr_at']) ? (int) $l['arr_at'] : (isset($l['dep_at']) ? (int) $l['dep_at'] : null);
+            $city = trim((string) ($l['tcity'] ?? ''));
+            if ($at === null || ($l['state'] ?? '') === 'cancelled' || $city === '' || $at < $now - self::PLACES_AFTER || $at > $now + self::PLACES_AHEAD) {
+                continue;
+            }
+            $zone = (string) ($l['az'] ?? '');
+            $code = (string) ($l['tc'] ?? '');
+            $rows[] = [$at, '- Journey to ' . $city . ($code === '' ? '' : ' (' . $code . ')') . ($zone === '' ? '' : ' [clock: ' . $zone . ']') . ' (' . $day(($l['arr'] ?? '') !== '' ? $l['arr'] : ($l['dep'] ?? '')) . ')'];
+        }
+        usort($rows, static fn (array $a, array $b): int => $a <=> $b);
+        return array_slice(array_values(array_unique(array_column($rows, 1))), 0, self::PLACES);
+    }
+
     public function prepare(array $e): ?array
     {
         $db = $this->store->db;
@@ -764,6 +807,10 @@ final class Readings
                 'Subject: ' . (string) $e['subject'],
                 'The owner has already answered this email: ' . ($answered ? 'yes' : 'no'),
             );
+            $places = $this->places($this->store->now());
+            if ($places !== []) {
+                array_push($lines, "The owner's coming trips and bookings (only to tell where a place named in the email is):", ...$places);
+            }
             if ($awaited !== null) {
                 $lines[] = 'The owner was waiting for this, from an email they sent: ' . (string) $awaited['ask'];
             }
