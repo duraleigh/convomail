@@ -21,7 +21,7 @@ $leg = static fn (string $number, string $from, string $to, string $departs, str
 ];
 
 /** The fuller reading's answer. */
-$found = static fn (array $legs, string $what = 'confirmed', array $more = []): array => $more + ['legs' => $legs, 'bookings' => [], 'what' => $what, 'automated' => true, 'checkin_link' => 0, 'missing' => [], 'draft' => ''];
+$found = static fn (array $legs, string $what = 'confirmed', array $more = []): array => $more + ['legs' => $legs, 'bookings' => [], 'what' => $what, 'whole' => false, 'automated' => true, 'checkin_link' => 0, 'missing' => [], 'draft' => ''];
 
 /**
  * A helper with the assistant on. [$says] answers each email: its first
@@ -127,6 +127,112 @@ return [
         same(0, $trips->work());
         same(false, $w->reading($mid)['focus']);
         same(2, count($w->claude->readings()));
+    },
+
+    'a new itinerary under the same confirmation code takes the old flights off; flights under another code stay' => function () use ($world, $read, $first, $leg, $found, $airline): void {
+        $answers = [
+            'First booking' => $found([$leg('AA100', 'RDU', 'DFW', '2026-11-21T12:06', '2026-11-21T13:52'), $leg('AA200', 'DFW', 'LAX', '2026-11-21', '')], 'confirmed', ['whole' => true]),
+            'Way home' => $found([$leg('AA900', 'LAX', 'RDU', '2026-11-27T08:00', '2026-11-27T16:00', ['locator' => 'OTHER1'])], 'confirmed', ['whole' => true]),
+            'New itinerary' => $found([$leg('AA300', 'RDU', 'DFW', '2026-11-20T16:22', '2026-11-20T18:10'), $leg('AA400', 'DFW', 'LAX', '2026-11-20T20:56', '2026-11-20T23:15')], 'confirmed', ['whole' => true]),
+            'Time to check in' => $found([$leg('AA300', 'RDU', 'DFW', '2026-11-20T16:22', '2026-11-20T18:10')], 'checkin_open'),
+        ];
+        [$w, $trips] = $world(static function (string $email, bool $full) use ($answers, $first): array {
+            foreach ($answers as $subject => $answer) {
+                if (str_contains($email, $subject)) {
+                    return $full ? $answer : $first('travel', 'A flight is booked.');
+                }
+            }
+            return $first('none');
+        });
+        $keys = static function () use ($w): array {
+            $k = array_keys($w->store->itemsOf('leg'));
+            sort($k);
+            return $k;
+        };
+        $w->arriveWith($airline + ['Subject' => 'First booking'], 'Confirmation HEYLVT.');
+        $w->arriveWith($airline + ['Subject' => 'Way home'], 'Confirmation OTHER1.');
+        same(2, $read($w, $trips));
+        same(['AA100|2026-11-21|RDU|DFW', 'AA200|2026-11-21|DFW|LAX', 'AA900|2026-11-27|LAX|RDU'], $keys());
+
+        // The trip is moved a day earlier, to other flights, under the same code.
+        $w->later(86400);
+        $w->arriveWith($airline + ['Subject' => 'New itinerary'], 'Here is your new itinerary. Confirmation HEYLVT.');
+        same(1, $read($w, $trips));
+        same(['AA300|2026-11-20|RDU|DFW', 'AA400|2026-11-20|DFW|LAX', 'AA900|2026-11-27|LAX|RDU'], $keys(), 'the two old flights are gone; the flight home under its own code stays');
+
+        // Later mail about a flight that is still booked changes nothing.
+        $w->later(3600);
+        $w->arriveWith($airline + ['Subject' => 'Time to check in'], 'Check in. Confirmation HEYLVT.');
+        same(1, $read($w, $trips));
+        same(['AA300|2026-11-20|RDU|DFW', 'AA400|2026-11-20|DFW|LAX', 'AA900|2026-11-27|LAX|RDU'], $keys());
+        same(0, $trips->replaced(), 'nothing more to take off');
+    },
+
+    'an email that may show only part of the itinerary takes off only the flights it plainly replaces, and the ones that connect to them' => function () use ($world, $read, $first, $leg, $found, $airline): void {
+        $two = ['locator' => 'SECOND'];
+        $answers = [
+            'Round trip' => $found([$leg('AA100', 'RDU', 'DFW', '2026-11-20T08:00', '2026-11-20T10:00'), $leg('AA900', 'DFW', 'RDU', '2026-11-27T08:00', '2026-11-27T12:00')], 'confirmed', ['whole' => true]),
+            'Your flight has changed' => $found([$leg('AA150', 'RDU', 'DFW', '2026-11-21T09:00', '2026-11-21T11:00')], 'changed'),
+            'Three flights out' => $found([$leg('AA501', 'RDU', 'CLT', '2026-12-02T07:00', '2026-12-02T08:00', $two), $leg('AA502', 'CLT', 'DFW', '2026-12-02T09:00', '2026-12-02T11:00', $two), $leg('AA503', 'DFW', 'LAX', '2026-12-02T12:00', '2026-12-02T13:30', $two), $leg('AA504', 'LAX', 'RDU', '2026-12-09T08:00', '2026-12-09T16:00', $two)], 'confirmed', ['whole' => true]),
+            'Now nonstop' => $found([$leg('AA600', 'RDU', 'LAX', '2026-12-02T10:00', '2026-12-02T12:30', $two)], 'changed'),
+        ];
+        [$w, $trips] = $world(static function (string $email, bool $full) use ($answers, $first): array {
+            foreach ($answers as $subject => $answer) {
+                if (str_contains($email, $subject)) {
+                    return $full ? $answer : $first('travel', 'A flight is booked.');
+                }
+            }
+            return $first('none');
+        });
+        $keys = static function () use ($w): array {
+            $k = array_keys($w->store->itemsOf('leg'));
+            sort($k);
+            return $k;
+        };
+        $w->arriveWith($airline + ['Subject' => 'Round trip'], 'Confirmation HEYLVT.');
+        same(1, $read($w, $trips));
+        $w->later(86400);
+        $w->arriveWith($airline + ['Subject' => 'Your flight has changed'], 'Your flight out has changed. Confirmation HEYLVT.');
+        same(1, $read($w, $trips));
+        same(['AA150|2026-11-21|RDU|DFW', 'AA900|2026-11-27|DFW|RDU'], $keys(), 'the flight out is replaced; the flight home, which the notice did not show, stays');
+
+        $w->arriveWith($airline + ['Subject' => 'Three flights out'], 'Confirmation SECOND.');
+        same(1, $read($w, $trips));
+        $w->later(86400);
+        $w->arriveWith($airline + ['Subject' => 'Now nonstop'], 'You are now on a nonstop. Confirmation SECOND.');
+        same(1, $read($w, $trips));
+        same(['AA150|2026-11-21|RDU|DFW', 'AA504|2026-12-09|LAX|RDU', 'AA600|2026-12-02|RDU|LAX', 'AA900|2026-11-27|DFW|RDU'], $keys(), 'all three old flights out are gone, the middle one too; the flight home stays');
+    },
+
+    'old flights come off whatever order the emails are read in, and a flight a later email still speaks of is kept' => function () use ($world, $read, $first, $leg, $found, $airline): void {
+        $answers = [
+            'First booking' => $found([$leg('AA100', 'RDU', 'DFW', '2026-11-21T12:06', '2026-11-21T13:52'), $leg('AA200', 'DFW', 'LAX', '2026-11-21T15:00', '2026-11-21T16:30')], 'confirmed', ['whole' => true]),
+            'New itinerary' => $found([$leg('AA300', 'RDU', 'DFW', '2026-11-20T16:22', '2026-11-20T18:10')], 'confirmed', ['whole' => true]),
+            'Time to check in' => $found([$leg('AA200', 'DFW', 'LAX', '2026-11-21T15:00', '2026-11-21T16:30')], 'checkin_open'),
+        ];
+        [$w, $trips] = $world(static function (string $email, bool $full) use ($answers, $first): array {
+            foreach ($answers as $subject => $answer) {
+                if (str_contains($email, $subject)) {
+                    return $full ? $answer : $first('travel', 'A flight is booked.');
+                }
+            }
+            return $first('none');
+        });
+        $keys = static function () use ($w): array {
+            $k = array_keys($w->store->itemsOf('leg'));
+            sort($k);
+            return $k;
+        };
+        $now = $w->clock->now;
+        // The newest email is read first, the first booking last.
+        $w->arriveWith($airline + ['Subject' => 'New itinerary'], 'Here is your new itinerary. Confirmation HEYLVT.', null, ['INBOX', 'UNREAD'], $now - 86400);
+        same(1, $read($w, $trips));
+        $w->arriveWith($airline + ['Subject' => 'Time to check in'], 'Check in. Confirmation HEYLVT.', null, ['INBOX', 'UNREAD'], $now - 3600);
+        same(1, $read($w, $trips));
+        same(['AA200|2026-11-21|DFW|LAX', 'AA300|2026-11-20|RDU|DFW'], $keys());
+        $w->arriveWith($airline + ['Subject' => 'First booking'], 'Confirmation HEYLVT.', null, ['INBOX', 'UNREAD'], $now - 2 * 86400);
+        same(1, $read($w, $trips));
+        same(['AA200|2026-11-21|DFW|LAX', 'AA300|2026-11-20|RDU|DFW'], $keys(), 'the old flight out does not come back; the one the airline still asks you to check in for stays');
     },
 
     'only mail that is travel or a booking is read in full; the rest, and Noise, never is' => function () use ($world, $read, $first, $found, $airline): void {

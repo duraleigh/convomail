@@ -51,6 +51,9 @@ final class Trips
     /** Two reports are about the same leg when their departures are no further apart than this. */
     private const SAME_LEG = 36 * 3600;
 
+    /** A leg an itinerary left out is taken as replaced when it leaves no further than this from the leg that took its place. */
+    private const REPLACED = 3 * 86400;
+
     /** A leg or booking is forgotten this long after it is over. */
     private const KEEP = 3 * 86400;
 
@@ -87,6 +90,8 @@ final class Trips
         - party: for a restaurant, how many people ("4"). Otherwise "".
 
         what: what this email does. "confirmed" when it confirms a new booking or ticket. "changed" when it confirms a change to one already made (new times, a new flight, new dates). "checkin_open" when it invites the owner to check in for a flight. "checked_in" when it confirms the owner is checked in (a boarding pass counts). "delayed" when it says a flight or train will leave or arrive later than planned. "cancelled" when it says a flight, train or booking is cancelled. "reminder" for a reminder of something already booked, with nothing new. "other" for anything else.
+
+        whole: true only when the email sets out the complete, current itinerary for its confirmation code, the way a trip confirmation, an e-ticket receipt or a "here is your new itinerary" email does: every flight or train still booked under that code is listed in it. false for a notice about one flight (a delay, a gate or seat change, an upgrade, a check-in invitation, a boarding pass, a reminder), for anything a person wrote, and whenever you are not sure.
 
         automated: true when the email was sent by the airline's, the hotel's, the booking site's or the venue's own system. false when a person wrote it or sent it on (an assistant, a travel agent writing by hand, a colleague), also when they pasted or attached an itinerary.
 
@@ -159,12 +164,13 @@ final class Trips
             'legs' => ['type' => 'array', 'items' => self::LEG],
             'bookings' => ['type' => 'array', 'items' => self::BOOKING],
             'what' => ['type' => 'string', 'enum' => ['confirmed', 'changed', 'checkin_open', 'checked_in', 'delayed', 'cancelled', 'reminder', 'other']],
+            'whole' => ['type' => 'boolean'],
             'automated' => ['type' => 'boolean'],
             'checkin_link' => ['type' => 'integer'],
             'missing' => ['type' => 'array', 'items' => ['type' => 'string']],
             'draft' => ['type' => 'string'],
         ],
-        'required' => ['legs', 'bookings', 'what', 'automated', 'checkin_link', 'missing', 'draft'],
+        'required' => ['legs', 'bookings', 'what', 'whole', 'automated', 'checkin_link', 'missing', 'draft'],
         'additionalProperties' => false,
     ];
 
@@ -386,6 +392,10 @@ final class Trips
             $link = $ctx['links'][$n >= 1 && $n <= count($ctx['links']) ? $n - 1 : 0];
         }
         $incomplete = false;
+        // An airline's own booking or change: the itinerary as it now stands.
+        $itinerary = $auto && ($what === 'confirmed' || $what === 'changed');
+        $whole = $itinerary && ($data['whole'] ?? false) === true;
+        $codes = [];
 
         foreach (is_array($data['legs'] ?? null) ? array_slice($data['legs'], 0, 12) : [] as $l) {
             if (!is_array($l)) {
@@ -495,6 +505,14 @@ final class Trips
                 $new['mid'] = $mid;
                 $new['mid_at'] = $at;
             }
+            $new['seen_at'] = max($at, (int) ($new['seen_at'] ?? 0));
+            if ($itinerary && $at >= (int) ($new['it_at'] ?? 0)) {
+                $new['it_at'] = $at;
+                $new['it_whole'] = $whole;
+            }
+            if ((string) ($new['loc'] ?? '') !== '') {
+                $codes[(string) $new['loc']] = true;
+            }
             $new['missing'] = self::legMissing($new);
             if (!$auto && $new['missing'] !== [] && !($new['auto'] ?? false)) {
                 $incomplete = true;
@@ -510,6 +528,7 @@ final class Trips
             $new['at'] = $this->store->now();
             $this->store->put('leg', $key, $new);
         }
+        $this->replaced(array_map('strval', array_keys($codes)));
 
         foreach (is_array($data['bookings'] ?? null) ? array_slice($data['bookings'], 0, 8) : [] as $b) {
             if (!is_array($b)) {
@@ -597,6 +616,102 @@ final class Trips
             $who = trim((string) $e['from_name']) !== '' ? explode(' ', trim((string) $e['from_name']))[0] : 'them';
             $this->readings->askFor((int) $e['id'], 'Ask ' . $who . ' for the travel details that are missing.', mb_substr($draft, 0, 3000), 'Details the travel card needs were not in this email.');
         }
+    }
+
+    /**
+     * A new itinerary takes the place of the old one. When an airline's own
+     * booking or change email lists the legs under a confirmation code, a
+     * leg kept under that same code that the email does not list, that no
+     * later email has spoken of, and that had not yet left, is no longer
+     * booked: the trip was moved to other flights. It is taken off.
+     *
+     * When the email set out the whole itinerary, every such leg goes. When
+     * it may have shown only part, only the legs it plainly replaces go: one
+     * with the same start and end as a listed leg, or one that starts where
+     * the listed legs start or ends where they end, within three days of it,
+     * and the legs that connect to those.
+     *
+     * It does not matter in which order the emails were read.
+     *
+     * @param list<string>|null $codes the confirmation codes to look at; null for all
+     * @return int how many legs were taken off
+     */
+    public function replaced(?array $codes = null): int
+    {
+        $byCode = [];
+        foreach ($this->store->itemsOf('leg') as $k => $leg) {
+            $loc = (string) ($leg['loc'] ?? '');
+            if ($loc !== '' && ($codes === null || in_array($loc, $codes, true))) {
+                $byCode[$loc][(string) $k] = $leg;
+            }
+        }
+        // Legs kept before this rule have no mark of their own: the last booking or change email about them stands in.
+        $listedAt = static fn (array $leg): int => (int) ($leg['it_at'] ?? $leg['news_at'] ?? 0);
+        $dep = static fn (array $leg): ?int => isset($leg['dep_at']) ? (int) $leg['dep_at'] : null;
+        $near = static fn (?int $a, ?int $b, int $by): bool => $a !== null && $b !== null && abs($a - $b) <= $by;
+        $taken = 0;
+        foreach ($byCode as $legs) {
+            $newest = max(array_map($listedAt, $legs));
+            if ($newest <= 0) {
+                continue;
+            }
+            $current = array_filter($legs, static fn (array $leg): bool => $listedAt($leg) === $newest);
+            $old = array_filter($legs, static fn (array $leg): bool => $listedAt($leg) < $newest
+                && max((int) ($leg['seen_at'] ?? 0), (int) ($leg['mid_at'] ?? 0), (int) ($leg['data_at'] ?? 0)) < $newest
+                && ($dep($leg) === null || $dep($leg) > $newest));
+            if ($old === []) {
+                continue;
+            }
+            $whole = false;
+            foreach ($current as $leg) {
+                $whole = $whole || ($leg['it_whole'] ?? false) === true;
+            }
+            $gone = [];
+            if ($whole) {
+                $gone = $old;
+            } else {
+                uasort($current, static fn (array $a, array $b): int => ($dep($a) ?? PHP_INT_MAX) <=> ($dep($b) ?? PHP_INT_MAX));
+                $first = reset($current);
+                $last = end($current);
+                foreach ($old as $k => $leg) {
+                    $fc = (string) ($leg['fc'] ?? '');
+                    $tc = (string) ($leg['tc'] ?? '');
+                    $hit = ($fc !== '' && $fc === (string) ($first['fc'] ?? '') && $near($dep($leg), $dep($first), self::REPLACED))
+                        || ($tc !== '' && $tc === (string) ($last['tc'] ?? '') && $near($dep($leg), $dep($last), self::REPLACED));
+                    foreach ($current as $now) {
+                        $hit = $hit || ($fc !== '' && $tc !== '' && $fc === (string) ($now['fc'] ?? '') && $tc === (string) ($now['tc'] ?? '') && $near($dep($leg), $dep($now), self::REPLACED));
+                    }
+                    if ($hit) {
+                        $gone[$k] = $leg;
+                    }
+                }
+                // The rest of the same journey: a leg that connects to one that is gone.
+                do {
+                    $more = false;
+                    foreach ($old as $k => $leg) {
+                        if (isset($gone[$k])) {
+                            continue;
+                        }
+                        foreach ($gone as $g) {
+                            $joins = ((string) ($leg['fc'] ?? '') !== '' && (string) ($leg['fc'] ?? '') === (string) ($g['tc'] ?? '')) || ((string) ($leg['tc'] ?? '') !== '' && (string) ($leg['tc'] ?? '') === (string) ($g['fc'] ?? ''));
+                            if ($joins && $near($dep($leg), $dep($g), 86400)) {
+                                $gone[$k] = $leg;
+                                $more = true;
+                                break;
+                            }
+                        }
+                    }
+                } while ($more);
+            }
+            foreach ($gone as $k => $leg) {
+                $this->store->remove('leg', (string) $k);
+                $taken++;
+                if ((string) ($leg['ask'] ?? '') !== '') {
+                    $this->settle((string) $leg['ask']);
+                }
+            }
+        }
+        return $taken;
     }
 
     /**
