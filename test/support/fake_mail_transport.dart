@@ -227,7 +227,11 @@ class FakeMailTransport implements MailTransport {
       throw const MailTransportException('simulated dropped connection');
     }
     _requireConnected();
-    return _sel.bodies[uid] ?? const RemoteMessageBody(text: '');
+    final body = _sel.bodies[uid] ?? const RemoteMessageBody(text: '');
+    // As the real server: the whole email comes down, its files with it.
+    final have = _sel.parts[uid];
+    if (have == null) return body;
+    return RemoteMessageBody(text: body.text, html: body.html, attachments: body.attachments, calendar: body.calendar, parts: {for (final a in body.attachments) if (have.containsKey(a.partId)) a.partId: have[a.partId]!});
   }
 
   /// Capabilities reported after connect (tests set `X-GM-EXT-1` to act as Gmail).

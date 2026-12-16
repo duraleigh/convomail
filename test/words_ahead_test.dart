@@ -125,6 +125,48 @@ void main() {
     expect(File(picture.localPath!).readAsBytesSync(), png);
   });
 
+  int withFile(String subject, Uint8List pdf, {int size = 30000}) {
+    final uid = got(
+      subject,
+      ago(hours: 1),
+      size: size,
+      body: const RemoteMessageBody(
+        html: '<p>Attached.</p>',
+        attachments: [RemoteAttachment(partId: '2', fileName: 'Attendance.pdf', mimeType: 'application/pdf', size: 20)],
+      ),
+    );
+    imap.folder('INBOX').parts[uid] = {'2': pdf};
+    return uid;
+  }
+
+  test('a file attached to a new email is kept on the device as soon as its words are, with no second trip to the server', () async {
+    final pdf = Uint8List.fromList(List<int>.generate(20, (i) => i + 1));
+    withFile('Attendance', pdf);
+    final syncer = await sync();
+    expect(await syncer.readWordsAhead(), 1);
+    final file = (await db.attachmentsForMessage((await mail('Attendance')).id)).single;
+    expect(file.isInline, isFalse);
+    expect(file.localPath, isNotNull, reason: 'kept when the email came down');
+    expect(File(file.localPath!).readAsBytesSync(), pdf);
+    expect(imap.log.where((l) => l.startsWith('parts')), isEmpty, reason: 'the whole email was already here');
+  });
+
+  test('with the PC limit, a big email is read ahead too, so its files are kept', () async {
+    withFile('Big one', Uint8List.fromList(List<int>.generate(20, (i) => i)), size: 15 * 1000 * 1000);
+    final syncer = await sync(maxSize: 50 * 1000 * 1000);
+    expect(await syncer.readWordsAhead(), 1);
+    expect((await db.attachmentsForMessage((await mail('Big one')).id)).single.localPath, isNotNull);
+  });
+
+  test('opening an email that was not read ahead keeps its files too', () async {
+    final pdf = Uint8List.fromList(List<int>.generate(20, (i) => 200 - i));
+    withFile('Opened', pdf);
+    final syncer = await sync();
+    await syncer.fetchBody((await mail('Opened')).id);
+    final file = (await db.attachmentsForMessage((await mail('Opened')).id)).single;
+    expect(File(file.localPath!).readAsBytesSync(), pdf);
+  });
+
   test('a connection that died while it sat quiet is found out with a quick check and replaced, so a click never waits on it', () async {
     for (final s in ['One', 'Two', 'Three', 'Four']) {
       got(s, ago(days: 1));

@@ -100,8 +100,9 @@ class AccountSyncer {
   /// ids), for notifications. Not called for the initial download.
   final void Function(List<int> messageIds)? onNewMessages;
 
-  /// Where pictures that sit inside an email are kept; without it they are
-  /// fetched when the email is opened, as before.
+  /// Where an email's files are kept (attached ones and the pictures inside
+  /// it), as soon as the whole email comes down; without it they are fetched
+  /// when clicked or opened.
   final AttachmentStore? attachmentStore;
 
   /// How far back, and up to what size, the words of emails are fetched
@@ -528,9 +529,29 @@ class AccountSyncer {
       return t.fetchBody(m.uid);
     }, timeout: onDemandDownloadTimeout);
     await db.storeBody(messageDbId, body);
+    await _keepFiles(m.accountId, messageDbId, body);
     await classification.reclassifyMessage(messageDbId);
     await timely.processMessage(messageDbId);
     return body;
+  }
+
+  /// Keeps on the device the files that came down with an email's words, so
+  /// a click on one never waits on the mail server. A file already kept is
+  /// left as it is.
+  Future<void> _keepFiles(int accountId, int messageDbId, RemoteMessageBody body) async {
+    final store = attachmentStore;
+    if (store == null || body.parts.isEmpty) return;
+    for (final a in await db.attachmentsForMessage(messageDbId)) {
+      if (a.localPath != null) continue;
+      final data = body.parts[a.partId];
+      if (data == null) continue;
+      try {
+        await db.setAttachmentLocalPath(a.id, await store.save(accountId: accountId, messageId: messageDbId, partId: a.partId, fileName: a.fileName, bytes: data));
+      } catch (e) {
+        // A file that cannot be written is fetched when clicked, as before.
+        AppLog.current?.warn('keeping a file of an email failed', AppLog.scrub(e));
+      }
+    }
   }
 
   /// Decoded bytes for attachment parts of a stored message.
@@ -644,7 +665,9 @@ class AccountSyncer {
           await transport.selectFolder(folder.path);
           selected = folder.path;
         }
-        await db.storeBody(m.id, await transport.fetchBody(m.uid));
+        final body = await transport.fetchBody(m.uid);
+        await db.storeBody(m.id, body);
+        await _keepFiles(m.accountId, m.id, body);
         read++;
       } on MailTransportException catch (e) {
         if (!transport.isConnected) rethrow;
@@ -682,23 +705,14 @@ class AccountSyncer {
           await transport.selectFolder(folder.path);
           selected = folder.path;
         }
-        await db.storeBody(m.id, await transport.fetchBody(m.uid));
+        final body = await transport.fetchBody(m.uid);
+        await db.storeBody(m.id, body);
+        // Its files came down with it: attached ones and pictures inside.
+        await _keepFiles(m.accountId, m.id, body);
         read++;
         // The same as when an email is opened and its words arrive.
         await classification.reclassifyMessage(m.id);
         await timely.processMessage(m.id);
-        final store = attachmentStore;
-        if (store != null) {
-          final inside = (await db.attachmentsForMessage(m.id)).where((a) => a.isInline && a.localPath == null).toList();
-          if (inside.isNotEmpty) {
-            final parts = await transport.fetchParts(m.uid, [for (final a in inside) a.partId]);
-            for (final a in inside) {
-              final data = parts[a.partId];
-              if (data == null) continue;
-              await db.setAttachmentLocalPath(a.id, await store.save(accountId: m.accountId, messageId: m.id, partId: a.partId, fileName: a.fileName, bytes: data));
-            }
-          }
-        }
       } on MailTransportException catch (e) {
         if (!transport.isConnected) rethrow;
         // Gone from the server, for instance. It is fetched when opened, if ever.
@@ -771,7 +785,9 @@ class AccountSyncer {
             await transport.selectFolder(folder.path);
             selected = folder.path;
           }
-          await db.storeBody(m.id, await transport.fetchBody(m.uid));
+          final body = await transport.fetchBody(m.uid);
+          await db.storeBody(m.id, body);
+          await _keepFiles(m.accountId, m.id, body);
         }
         await timely.processMessage(m.id);
       } on MailTransportException catch (e) {

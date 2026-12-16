@@ -145,7 +145,9 @@ class SyncController {
       attachmentStore: _ref.read(attachmentStoreProvider),
       // A phone fetches less ahead of time: it may be on mobile data.
       wordsAheadFor: Duration(days: Platform.isAndroid ? 7 : 30),
-      wordsAheadMaxSize: Platform.isAndroid ? 1500 * 1000 : 5 * 1000 * 1000,
+      // On the PC every recent email comes down whole (Gmail's limit is 50 MB),
+      // so its files are kept when it arrives.
+      wordsAheadMaxSize: Platform.isAndroid ? 1500 * 1000 : 50 * 1000 * 1000,
     );
     _syncers[account.id] = syncer;
     _runs[account.id] = syncer.run();

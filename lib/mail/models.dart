@@ -2,6 +2,8 @@
 /// only `imap_transport.dart` knows about enough_mail types.
 library;
 
+import 'dart:typed_data';
+
 import '../domain/classifier.dart';
 
 export '../domain/classifier.dart' show BulkSignals;
@@ -159,10 +161,15 @@ class RemoteAttachment {
 }
 
 class RemoteMessageBody {
-  const RemoteMessageBody({this.text, this.html, this.attachments = const [], this.calendar});
+  const RemoteMessageBody({this.text, this.html, this.attachments = const [], this.calendar, this.parts = const {}});
   final String? text;
   final String? html;
   final List<RemoteAttachment> attachments;
+
+  /// The decoded files of the email (attached and inside), by part id, when
+  /// the whole email came down to read its words. Kept on the device, so a
+  /// file is there before anyone clicks it.
+  final Map<String, Uint8List> parts;
 
   /// Decoded `text/calendar` part (an invitation), when present.
   final String? calendar;

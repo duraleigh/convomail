@@ -288,7 +288,16 @@ class ImapTransport implements MailTransport {
     final result = await _c.uidFetchMessage(uid, 'BODY.PEEK[]');
     final m = result.messages.firstOrNull;
     if (m == null) throw MailTransportException('Message $uid not found on server');
-    return bodyFromMime(m);
+    // The whole email is here already: its files come along, so they need
+    // not be fetched again when clicked.
+    final body = bodyFromMime(m);
+    return RemoteMessageBody(
+      text: body.text,
+      html: body.html,
+      attachments: body.attachments,
+      calendar: body.calendar,
+      parts: partsFromMime(m, [for (final a in body.attachments) a.partId]),
+    );
   }
 
   /// Fetches the whole message once and decodes the requested parts. A
