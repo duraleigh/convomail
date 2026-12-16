@@ -94,7 +94,7 @@ void main() {
     expect((await mail('Huge')).bodyFetchedAt, isNull);
   });
 
-  test('a phone fetches less: fewer days back, and smaller emails only', () async {
+  test('reading ahead stops at the days back and the size it is given', () async {
     got('Yesterday', ago(days: 1));
     got('Two weeks ago', ago(days: 14));
     got('Big', ago(days: 1), size: 2000000);

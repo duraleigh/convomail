@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -143,11 +142,11 @@ class SyncController {
       onStatus: (s) => _ref.read(syncStatusProvider.notifier).put(s),
       onNewMessages: (ids) => unawaited(_ref.read(notificationCenterProvider).onNewMessages(ids)),
       attachmentStore: _ref.read(attachmentStoreProvider),
-      // A phone fetches less ahead of time: it may be on mobile data.
-      wordsAheadFor: Duration(days: Platform.isAndroid ? 7 : 30),
-      // On the PC every recent email comes down whole (Gmail's limit is 50 MB),
-      // so its files are kept when it arrives.
-      wordsAheadMaxSize: Platform.isAndroid ? 1500 * 1000 : 50 * 1000 * 1000,
+      // Phone and PC alike (his choice, 2026-12-16): every email of the last
+      // 30 days comes down whole (Gmail's limit is 50 MB), so its files are
+      // kept when it arrives.
+      wordsAheadFor: const Duration(days: 30),
+      wordsAheadMaxSize: 50 * 1000 * 1000,
     );
     _syncers[account.id] = syncer;
     _runs[account.id] = syncer.run();
