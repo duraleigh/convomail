@@ -235,6 +235,56 @@ return [
         same(['AA200|2026-11-21|DFW|LAX', 'AA300|2026-11-20|RDU|DFW'], $keys(), 'the old flight out does not come back; the one the airline still asks you to check in for stays');
     },
 
+    'a hotel room booked for somebody else is kept off Bookings, taken off when it was already there, and later mail about it is kept off too' => function () use ($world, $read, $first, $found): void {
+        $renee = ['From' => 'Renee Calloway <renee@agency.example>', 'To' => 'me@example.com'];
+        $hotelMail = ['From' => 'Marlow House <stay@marlow.example>', 'To' => 'me@example.com', 'List-Unsubscribe' => '<mailto:u@marlow.example>'];
+        $room = static fn (string $conf, string $from, string $to, array $guests, string $uses): array => ['type' => 'hotel', 'name' => 'Marlow House', 'starts' => $from, 'ends' => $to, 'zone' => 'America/Los_Angeles', 'place' => 'Las Vegas', 'to' => '', 'address' => '', 'conf' => $conf, 'phone' => '', 'person' => '', 'party' => '', 'guests' => $guests, 'owner_uses' => $uses];
+        $byHand = ['automated' => false, 'missing' => ['the address'], 'draft' => 'Hi Renee, what is the address? Thank you, Me'];
+        $answers = [
+            'Old reading of the other room' => $found([], 'confirmed', ['bookings' => [$room('F4AAA', '2026-11-21', '2026-11-25', [], 'unknown')]] + $byHand),
+            'Room for your mother' => $found([], 'confirmed', ['bookings' => [$room('F4AAA', '2026-11-21', '2026-11-25', ['PARKER DANA'], 'no')]] + $byHand),
+            'Your own room' => $found([], 'changed', ['bookings' => [$room('3GBBB', '2026-11-20', '2026-11-28', ['EXAMPLE ME'], 'yes')]] + $byHand),
+            'See you soon' => $found([], 'reminder', ['bookings' => [$room('F4AAA', '2026-11-21', '2026-11-25', [], 'unknown')]]),
+        ];
+        [$w, $trips] = $world(static function (string $email, bool $full) use ($answers, $first): array {
+            foreach ($answers as $subject => $answer) {
+                if (str_contains($email, $subject)) {
+                    return $full ? $answer : $first('booking', 'A room is booked.');
+                }
+            }
+            return $first('none');
+        });
+        $confs = static function () use ($w): array {
+            $c = array_map(static fn (array $b): string => (string) $b['conf'], array_values($w->store->itemsOf('booking')));
+            sort($c);
+            return $c;
+        };
+        // As it was before this rule: the other room was kept as the owner's, and asked about.
+        $w->arriveWith($renee + ['Subject' => 'Old reading of the other room'], 'Confirmation F4AAA.');
+        same(1, $read($w, $trips));
+        same(['F4AAA'], $confs());
+        same(1, count($w->readings->focusNow()), 'its missing address was asked for');
+
+        // The email names who the room is for, and it is not the owner: off it comes, and nothing is asked.
+        $w->later(600);
+        $w->arriveWith($renee + ['Subject' => 'Room for your mother'], 'PARKER DANA, two queens, F4AAA, 11/21 to 11/25.');
+        same(1, $read($w, $trips));
+        same([], $confs());
+        same(0, count($w->readings->focusNow()), 'nothing is asked about a room that is not yours');
+
+        // The owner's own room at the same hotel is kept.
+        $w->later(600);
+        $w->arriveWith($renee + ['Subject' => 'Your own room'], 'EXAMPLE ME, suite, 3GBBB, 11/20 to 11/28.');
+        same(1, $read($w, $trips));
+        same(['3GBBB'], $confs());
+
+        // The hotel's own reminder for the other room names nobody: still not the owner's.
+        $w->later(600);
+        $w->arriveWith($hotelMail + ['Subject' => 'See you soon'], 'We look forward to your stay. Confirmation F4AAA.');
+        same(1, $read($w, $trips));
+        same(['3GBBB'], $confs(), 'one check-in, and it is the one of the owner');
+    },
+
     'only mail that is travel or a booking is read in full; the rest, and Noise, never is' => function () use ($world, $read, $first, $found, $airline): void {
         [$w, $trips] = $world(static fn (string $email, bool $full): array => match (true) {
             $full => $found([]),

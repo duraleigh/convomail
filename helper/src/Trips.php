@@ -88,6 +88,10 @@ final class Trips
         - phone: a telephone number to call about it, when given.
         - person: for a car with a driver, the driver's name. Otherwise "".
         - party: for a restaurant, how many people ("4"). Otherwise "".
+        - guests: the name of each person the email or its attachment says the booking is for: the guest a hotel room is held for, the driver of a rental car, the passenger a car with a driver is sent for, the name a ticket is in, as written. An empty list when nobody is named.
+        - owner_uses: whether the owner (named on the "Owner:" line) is the one who stays in the room, drives or rides in the car, or holds the ticket. "yes" when guests names the owner (a fuller or shorter form of the same name, or the surname first as hotels write it, is still the owner), or when nobody is named and the email plainly speaks of it as the owner's own ("your room", "your car"). "no" when the email or its attachment names who it is for and the owner is not among them, or says in plain words whose it is ("the room for your mother", "Mom's hotel room", "Dana's car"): the Subject line may be used for this. That the owner booked it, paid for it, asked for it, or that the confirmation was sent to the owner does not make it the owner's. "unknown" when nothing says whose it is. For a restaurant, an appointment or an event, "no" only when the email plainly says the owner is not going.
+
+        A hotel room, a car or a ticket that is somebody else's still gets its entry, with owner_uses "no". It is kept off the owner's cards, and the entry is how later mail about it is kept off too.
 
         what: what this email does. "confirmed" when it confirms a new booking or ticket. "changed" when it confirms a change to one already made (new times, a new flight, new dates). "checkin_open" when it invites the owner to check in for a flight. "checked_in" when it confirms the owner is checked in (a boarding pass counts). "delayed" when it says a flight or train will leave or arrive later than planned. "cancelled" when it says a flight, train or booking is cancelled. "reminder" for a reminder of something already booked, with nothing new. "other" for anything else.
 
@@ -153,8 +157,10 @@ final class Trips
             'phone' => ['type' => 'string'],
             'person' => ['type' => 'string'],
             'party' => ['type' => 'string'],
+            'guests' => ['type' => 'array', 'items' => ['type' => 'string']],
+            'owner_uses' => ['type' => 'string', 'enum' => ['yes', 'no', 'unknown']],
         ],
-        'required' => ['type', 'name', 'starts', 'ends', 'zone', 'place', 'to', 'address', 'conf', 'phone', 'person', 'party'],
+        'required' => ['type', 'name', 'starts', 'ends', 'zone', 'place', 'to', 'address', 'conf', 'phone', 'person', 'party', 'guests', 'owner_uses'],
         'additionalProperties' => false,
     ];
 
@@ -559,6 +565,29 @@ final class Trips
             $bk['start_at'] = self::moment($bk['starts'], $bk['zone'], $ctx['zone']);
             $bk['end_at'] = self::moment($bk['ends'], $bk['zone'], $ctx['zone']);
             [$key, $old] = $this->sameBooking($bk);
+
+            // Bookings shows only what is the owner's own. A room, a car or
+            // a ticket the email says is somebody else's is kept off, and
+            // remembered, so that later mail about it that names nobody is
+            // kept off too.
+            $says = in_array($b['owner_uses'] ?? '', ['yes', 'no'], true) ? (string) $b['owner_uses'] : 'unknown';
+            $named = is_array($b['guests'] ?? null) && $b['guests'] !== [];
+            $others = $this->othersBooking($bk);
+            if ($says === 'no' || ($others !== null && !($says === 'yes' && $named))) {
+                $sameOne = $old !== null && ($bk['conf'] === '' || (string) ($old['conf'] ?? '') === '' || (string) $old['conf'] === $bk['conf']);
+                if ($says === 'no' && $sameOne) {
+                    $asked = (string) ($old['ask'] ?? '');
+                    $this->store->remove('booking', $key);
+                    if ($asked !== '') {
+                        $this->settle($asked);
+                    }
+                }
+                $this->noteOthersBooking($bk, $others);
+                continue;
+            }
+            if ($others !== null) {
+                $this->forgetOthersBooking($others);
+            }
             $new = $old ?? ['state' => '', 'state_at' => 0, 'news_at' => 0, 'mid' => '', 'mid_at' => 0, 'auto' => false, 'ask' => ''];
             $mayWrite = $old === null || $auto || !($old['auto'] ?? false);
             $newer = $at >= (int) ($new['data_at'] ?? 0);
@@ -788,6 +817,68 @@ final class Trips
         $list = $this->othersLegs();
         unset($list[$at]);
         $this->store->set(self::OTHERS, (string) json_encode(array_values($list)));
+    }
+
+    private const OTHERS_BOOKINGS = 'trips.others.bookings';
+
+    /** Bookings the mail said are somebody else's: what is needed to know one again, no names of people. */
+    private function othersBookings(): array
+    {
+        $list = json_decode((string) $this->store->get(self::OTHERS_BOOKINGS, '[]'), true);
+        return is_array($list) ? array_values(array_filter($list, 'is_array')) : [];
+    }
+
+    /**
+     * Which remembered booking of somebody else's [$bk] is, or null. The
+     * same confirmation number when both have one; otherwise the same kind
+     * of booking at the same place starting the same day.
+     *
+     * @param array<string, mixed> $bk
+     */
+    private function othersBooking(array $bk): ?int
+    {
+        $slug = static fn (string $s): string => trim((string) preg_replace('~[^a-z0-9]+~', '-', mb_strtolower($s)), '-');
+        $day = substr((string) $bk['starts'], 0, 10);
+        foreach ($this->othersBookings() as $i => $o) {
+            if ((string) ($o['type'] ?? '') !== $bk['type']) {
+                continue;
+            }
+            $oConf = (string) ($o['conf'] ?? '');
+            if ($bk['conf'] !== '' && $oConf !== '') {
+                if ($oConf === $bk['conf']) {
+                    return $i;
+                }
+                continue;
+            }
+            if ($day !== '' && (string) ($o['day'] ?? '') === $day && $bk['name'] !== '' && (string) ($o['name'] ?? '') === $slug($bk['name'])) {
+                return $i;
+            }
+        }
+        return null;
+    }
+
+    /** @param array<string, mixed> $bk */
+    private function noteOthersBooking(array $bk, ?int $at): void
+    {
+        $slug = static fn (string $s): string => trim((string) preg_replace('~[^a-z0-9]+~', '-', mb_strtolower($s)), '-');
+        $list = $this->othersBookings();
+        $entry = ['type' => (string) $bk['type'], 'conf' => (string) $bk['conf'], 'name' => $slug((string) $bk['name']), 'day' => substr((string) $bk['starts'], 0, 10), 'seen' => $this->store->now()];
+        if ($at !== null && isset($list[$at])) {
+            foreach (['conf', 'name', 'day'] as $f) {
+                $entry[$f] = $entry[$f] !== '' ? $entry[$f] : (string) ($list[$at][$f] ?? '');
+            }
+            $list[$at] = $entry;
+        } elseif ($entry['conf'] !== '' || ($entry['name'] !== '' && $entry['day'] !== '')) {
+            $list[] = $entry;
+        }
+        $this->store->set(self::OTHERS_BOOKINGS, (string) json_encode(array_slice($list, -60)));
+    }
+
+    private function forgetOthersBooking(int $at): void
+    {
+        $list = $this->othersBookings();
+        unset($list[$at]);
+        $this->store->set(self::OTHERS_BOOKINGS, (string) json_encode(array_values($list)));
     }
 
     /**
