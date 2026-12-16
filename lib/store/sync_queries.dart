@@ -423,7 +423,9 @@ extension SyncQueries on AppDatabase {
   /// Writes an email's list of files again. A file already downloaded
   /// stays downloaded.
   Future<void> _replaceAttachments(int messageDbId, List<RemoteAttachment> list) async {
-    final had = {for (final a in await (select(attachments)..where((a) => a.messageId.equals(messageDbId))).get()) a.partId: a.localPath};
+    final before = await (select(attachments)..where((a) => a.messageId.equals(messageDbId))).get();
+    final had = {for (final a in before) a.partId: a.localPath};
+    final hadSize = {for (final a in before) a.partId: a.size};
     await (delete(attachments)..where((a) => a.messageId.equals(messageDbId))).go();
     for (final a in list) {
       await into(attachments).insert(AttachmentsCompanion.insert(
@@ -431,7 +433,7 @@ extension SyncQueries on AppDatabase {
         partId: a.partId,
         fileName: Value(a.fileName),
         mimeType: Value(a.mimeType),
-        size: Value(a.size),
+        size: Value(a.size > 0 ? a.size : (hadSize[a.partId] ?? 0)),
         contentId: Value(a.contentId),
         isInline: Value(a.isInline),
         localPath: Value(had[a.partId]),

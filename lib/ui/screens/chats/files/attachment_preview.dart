@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import '../../../../store/database.dart';
-import '../../../../sync/attachment_service.dart';
 import '../../../theme/tokens.dart';
 import '../../../widgets/app_icon.dart';
 import 'attachment_ui.dart';
@@ -62,7 +61,7 @@ class AttachmentPreviewDialog extends ConsumerWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(attachment.fileName, style: text.titleMedium, overflow: TextOverflow.ellipsis),
-                            Text('${style.label} · ${formatFileSize(attachment.size)}', style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant)),
+                            Text([style.label, ?fileSizeLabel(attachment)].join(' · '), style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant)),
                           ],
                         ),
                       ),
@@ -70,11 +69,11 @@ class AttachmentPreviewDialog extends ConsumerWidget {
                         key: const ValueKey('preview-save-as'),
                         onPressed: () => saveAttachmentAs(context, ref, attachment),
                         icon: const AppIcon(Icons.download_rounded, size: 18),
-                        label: const Text('Save as…'),
+                        label: Text(saveFileLabel),
                       ),
                       const SizedBox(width: 8),
                       TextButton.icon(
-                        onPressed: () => ref.read(attachmentServiceProvider).openWithSystem(attachment.id),
+                        onPressed: () => openAttachmentElsewhere(context, ref, attachment),
                         icon: const AppIcon(Icons.open_in_new_rounded, size: 18),
                         label: const Text('Open with…'),
                       ),

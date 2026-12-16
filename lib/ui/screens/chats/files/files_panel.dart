@@ -245,7 +245,7 @@ class _FeaturedCard extends ConsumerWidget {
                     const SizedBox(height: 4),
                     Text(a.fileName, style: text.titleMedium, maxLines: 2, overflow: TextOverflow.ellipsis),
                     const SizedBox(height: 4),
-                    Text('${file.senderLabel} · ${style.label} · ${formatFileSize(a.size)} · ${relativeTime(file.date)}', style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant)),
+                    Text([file.senderLabel, style.label, ?fileSizeLabel(a), relativeTime(file.date)].join(' · '), style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant)),
                     const SizedBox(height: 12),
                     Row(
                       children: [
@@ -290,7 +290,7 @@ class _FileTile extends ConsumerWidget {
       key: ValueKey('file-${a.id}'),
       leading: AttachmentThumb(attachment: a, size: 44, radius: AppShapes.sm),
       title: Text(a.fileName, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text('${file.senderLabel} · ${formatFileSize(a.size)} · ${relativeTime(file.date)}', style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant)),
+      subtitle: Text([file.senderLabel, ?fileSizeLabel(a), relativeTime(file.date)].join(' · '), style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant)),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -343,7 +343,7 @@ class _GridView extends ConsumerWidget {
               final a = f.attachment;
               final downloading = ref.watch(attachmentDownloadsProvider).contains(a.id);
               return Tooltip(
-                message: '${a.fileName}\n${f.senderLabel} · ${formatFileSize(a.size)} · ${relativeTime(f.date)}',
+                message: '${a.fileName}\n${[f.senderLabel, ?fileSizeLabel(a), relativeTime(f.date)].join(' · ')}',
                 child: Material(
                   key: ValueKey('photo-${a.id}'),
                   color: scheme.surfaceContainerLow,

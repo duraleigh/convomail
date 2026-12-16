@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../mail/mail_transport.dart';
+import '../platform/android_bridge.dart';
 import '../store/attachment_queries.dart';
 import '../store/attachment_store.dart';
 import '../store/database.dart';
@@ -76,7 +77,7 @@ class AttachmentService {
       final data = bytes[a.partId];
       if (data == null) continue;
       final path = await store.save(accountId: m.accountId, messageId: messageId, partId: a.partId, fileName: a.fileName, bytes: data);
-      await _db.setAttachmentLocalPath(a.id, path);
+      await _db.setAttachmentLocalPath(a.id, path, size: data.length);
       out[a.id] = path;
     }
     return out;
@@ -98,20 +99,34 @@ class AttachmentService {
   }
 
   /// Save As dialog, then a copy of the local file. Returns the chosen path
-  /// or null when cancelled.
+  /// or null when cancelled. On the phone there is no Save As window: the
+  /// file goes straight to the phone's Downloads, and the name it was saved
+  /// under comes back.
   Future<String?> saveAs(int attachmentId) async {
     final a = await _db.attachmentById(attachmentId);
     if (a == null) return null;
     final src = await ensureLocal(attachmentId);
+    if (Platform.isAndroid) {
+      final saved = await _ref.read(androidBridgeProvider).saveToDownloads(src, AttachmentStore.safeFileName(a.fileName), a.mimeType);
+      if (saved == null) throw const MailTransportException('That file could not be saved to Downloads.');
+      return saved;
+    }
     final location = await getSaveLocation(suggestedName: AttachmentStore.safeFileName(a.fileName));
     if (location == null) return null;
     await File(src).copy(location.path);
     return location.path;
   }
 
-  /// Hands the file to the system's default app for its type.
+  /// Hands the file to the system's default app for its type. On the phone
+  /// Android must be handed the file itself, not its place on disk.
   Future<void> openWithSystem(int attachmentId) async {
     final path = await ensureLocal(attachmentId);
+    if (Platform.isAndroid) {
+      final a = await _db.attachmentById(attachmentId);
+      final how = await _ref.read(androidBridgeProvider).openFile(path, a?.fileName ?? '', a?.mimeType ?? '');
+      if (how == 'none') throw MailTransportException('No app on this phone opens ${a?.fileName ?? 'this file'}.');
+      return;
+    }
     await launchUrl(Uri.file(path));
   }
 

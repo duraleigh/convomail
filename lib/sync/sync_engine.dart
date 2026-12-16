@@ -546,7 +546,7 @@ class AccountSyncer {
       final data = body.parts[a.partId];
       if (data == null) continue;
       try {
-        await db.setAttachmentLocalPath(a.id, await store.save(accountId: accountId, messageId: messageDbId, partId: a.partId, fileName: a.fileName, bytes: data));
+        await db.setAttachmentLocalPath(a.id, await store.save(accountId: accountId, messageId: messageDbId, partId: a.partId, fileName: a.fileName, bytes: data), size: data.length);
       } catch (e) {
         // A file that cannot be written is fetched when clicked, as before.
         AppLog.current?.warn('keeping a file of an email failed', AppLog.scrub(e));

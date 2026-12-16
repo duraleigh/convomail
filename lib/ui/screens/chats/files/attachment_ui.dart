@@ -42,6 +42,23 @@ String formatFileSize(int bytes) {
   return '$bytes B';
 }
 
+/// A file's size for showing: the size the mail server gave, or else the
+/// kept file's own size. Null when neither is known, so no "0 B" is shown.
+String? fileSizeLabel(Attachment a) {
+  var bytes = a.size;
+  final local = a.localPath;
+  if (bytes <= 0 && local != null) {
+    try {
+      final f = File(local);
+      if (f.existsSync()) bytes = f.lengthSync();
+    } catch (_) {}
+  }
+  return bytes > 0 ? formatFileSize(bytes) : null;
+}
+
+/// What the download button says: on the phone it saves to Downloads.
+String get saveFileLabel => Platform.isAndroid ? 'Save to Downloads' : 'Save as…';
+
 bool canPreviewInApp(Attachment a) {
   final mime = a.mimeType.toLowerCase();
   final name = a.fileName.toLowerCase();
@@ -64,9 +81,26 @@ Future<void> openAttachment(BuildContext context, WidgetRef ref, Attachment a) a
       await service.openWithSystem(a.id);
     }
   } on MailTransportException catch (e) {
-    messenger?.showSnackBar(SnackBar(persist: false, content: Text(e.message), behavior: SnackBarBehavior.floating, width: 420));
+    messenger?.showSnackBar(_note(e.message));
   } catch (e) {
-    messenger?.showSnackBar(SnackBar(persist: false, content: Text('Could not open ${a.fileName}: $e'), behavior: SnackBarBehavior.floating, width: 420));
+    messenger?.showSnackBar(_note('Could not open ${a.fileName}: $e'));
+  }
+}
+
+/// A short note at the bottom of the screen. On the phone it spans the
+/// screen; on the PC it is a fixed width.
+SnackBar _note(String words) => SnackBar(persist: false, content: Text(words), behavior: SnackBarBehavior.floating, width: Platform.isAndroid ? null : 420);
+
+/// "Open with…": hands the file to another app, and says so when that
+/// could not be done.
+Future<void> openAttachmentElsewhere(BuildContext context, WidgetRef ref, Attachment a) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  try {
+    await ref.read(attachmentServiceProvider).openWithSystem(a.id);
+  } on MailTransportException catch (e) {
+    messenger?.showSnackBar(_note(e.message));
+  } catch (e) {
+    messenger?.showSnackBar(_note('Could not open ${a.fileName}: $e'));
   }
 }
 
@@ -74,9 +108,11 @@ Future<void> saveAttachmentAs(BuildContext context, WidgetRef ref, Attachment a)
   final messenger = ScaffoldMessenger.maybeOf(context);
   try {
     final path = await ref.read(attachmentServiceProvider).saveAs(a.id);
-    if (path != null) messenger?.showSnackBar(SnackBar(persist: false, content: Text('Saved ${a.fileName}'), behavior: SnackBarBehavior.floating, width: 360));
+    if (path != null) messenger?.showSnackBar(_note(Platform.isAndroid ? 'Saved $path to Downloads' : 'Saved ${a.fileName}'));
   } on MailTransportException catch (e) {
-    messenger?.showSnackBar(SnackBar(persist: false, content: Text(e.message), behavior: SnackBarBehavior.floating, width: 420));
+    messenger?.showSnackBar(_note(e.message));
+  } catch (e) {
+    messenger?.showSnackBar(_note('Could not save ${a.fileName}: $e'));
   }
 }
 
@@ -145,11 +181,13 @@ class AttachmentChip extends ConsumerWidget {
                 AppIcon(style.icon, size: 20, color: style.color),
               const SizedBox(width: 8),
               Text(attachment.fileName, style: text.labelLarge),
-              const SizedBox(width: 8),
-              Text(formatFileSize(attachment.size), style: text.labelSmall!.copyWith(color: scheme.onSurfaceVariant, letterSpacing: 0)),
+              if (fileSizeLabel(attachment) case final size?) ...[
+                const SizedBox(width: 8),
+                Text(size, style: text.labelSmall!.copyWith(color: scheme.onSurfaceVariant, letterSpacing: 0)),
+              ],
               const SizedBox(width: 2),
               IconButton(
-                tooltip: 'Save as…',
+                tooltip: saveFileLabel,
                 visualDensity: VisualDensity.compact,
                 iconSize: 18,
                 onPressed: downloading ? null : () => saveAttachmentAs(context, ref, attachment),

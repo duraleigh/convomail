@@ -82,6 +82,9 @@ void main() {
       ].join('\r\n');
 
   test('files sent "inline", and files with no mark at all, are files; only a picture the words show in place is not', () {
+    final whole = ImapTransport.wholeEmail(MimeMessage.parseFromText(appleForward()));
+    expect([for (final a in whole.attachments) if (!a.isInline) a.size > 0], everyElement(isTrue), reason: "a whole email's files carry their real sizes");
+    expect(whole.parts.keys.toSet(), {for (final a in whole.attachments) a.partId});
     final body = ImapTransport.bodyFromMime(MimeMessage.parseFromText(appleForward()));
     final files = {for (final a in body.attachments) a.fileName: a};
     expect(files.keys, containsAll(['Invoice 1.pdf', 'Invoice 2.pdf', 'Invoice 3.pdf', 'photo.jpg', 'logo.png']));

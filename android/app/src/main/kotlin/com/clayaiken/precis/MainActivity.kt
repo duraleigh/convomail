@@ -12,6 +12,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 /** Makes Google's alert service ready whenever the app's process starts, an arriving alert included. */
 class PrecisApp : Application() {
@@ -147,6 +148,23 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                     result.success(ok)
+                }
+                "openFile" -> result.success(
+                    Files.open(this, call.argument<String>("path")!!, call.argument<String>("name") ?: "", call.argument<String>("mime") ?: "")
+                )
+                "saveToDownloads" -> {
+                    // Copying a big file takes a moment: not on the screen's own thread.
+                    val path = call.argument<String>("path")!!
+                    val name = call.argument<String>("name") ?: File(path).name
+                    val mime = call.argument<String>("mime") ?: ""
+                    Thread {
+                        val saved = try {
+                            Files.saveToDownloads(app, path, name, mime)
+                        } catch (e: Exception) {
+                            null
+                        }
+                        runOnUiThread { result.success(saved) }
+                    }.start()
                 }
                 "takeShared" -> {
                     result.success(shared)

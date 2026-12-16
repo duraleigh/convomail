@@ -488,7 +488,7 @@ class _Row extends ConsumerWidget {
           onTap: downloading ? null : () => openAttachment(context, ref, a),
           leading: Padding(padding: const EdgeInsets.only(left: 4), child: AttachmentThumb(attachment: a, size: 44, radius: 10)),
           title: a.fileName,
-          subtitle: [file.senderLabel, if (a.size > 0) formatFileSize(a.size), relativeTime(file.date)].join(' · '),
+          subtitle: [file.senderLabel, ?fileSizeLabel(a), relativeTime(file.date)].join(' · '),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -496,7 +496,7 @@ class _Row extends ConsumerWidget {
               if (downloading)
                 const Padding(padding: EdgeInsets.all(10), child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)))
               else
-                IconButton(tooltip: 'Save as…', visualDensity: VisualDensity.compact, onPressed: () => saveAttachmentAs(context, ref, a), icon: AppIcon(Icons.download_rounded, color: scheme.onSurfaceVariant)),
+                IconButton(tooltip: saveFileLabel, visualDensity: VisualDensity.compact, onPressed: () => saveAttachmentAs(context, ref, a), icon: AppIcon(Icons.download_rounded, color: scheme.onSurfaceVariant)),
             ],
           ),
         ),
@@ -507,7 +507,7 @@ class _Row extends ConsumerWidget {
       leading: AttachmentThumb(attachment: a, size: 44, radius: AppShapes.sm),
       title: Text(a.fileName, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(
-        [file.senderLabel, if (a.size > 0) formatFileSize(a.size), relativeTime(file.date), if (file.message.subject.isNotEmpty) file.message.subject].join(' · '),
+        [file.senderLabel, ?fileSizeLabel(a), relativeTime(file.date), if (file.message.subject.isNotEmpty) file.message.subject].join(' · '),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: text.bodySmall!.copyWith(color: scheme.onSurfaceVariant),
@@ -548,7 +548,7 @@ class _Tile extends ConsumerWidget {
       // The PC's tile: the picture of the file in a rounded box, its name
       // and who sent it under that.
       return Tooltip(
-        message: '${a.fileName}\n${file.senderLabel} · ${formatFileSize(a.size)} · ${relativeTime(file.date)}',
+        message: '${a.fileName}\n${[file.senderLabel, ?fileSizeLabel(a), relativeTime(file.date)].join(' · ')}',
         waitDuration: const Duration(milliseconds: 600),
         child: Material(
           key: ValueKey('attachment-${a.id}'),
@@ -589,7 +589,7 @@ class _Tile extends ConsumerWidget {
       );
     }
     return Tooltip(
-      message: '${a.fileName}\n${file.senderLabel} · ${formatFileSize(a.size)} · ${relativeTime(file.date)}',
+      message: '${a.fileName}\n${[file.senderLabel, ?fileSizeLabel(a), relativeTime(file.date)].join(' · ')}',
       child: Material(
         key: ValueKey('attachment-${a.id}'),
         color: scheme.surfaceContainerLowest,

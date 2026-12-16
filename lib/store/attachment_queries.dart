@@ -134,5 +134,12 @@ extension AttachmentQueries on AppDatabase {
 
   Future<List<Attachment>> attachmentsForMessage(int messageId) => (select(attachments)..where((a) => a.messageId.equals(messageId))).get();
 
-  Future<void> setAttachmentLocalPath(int id, String? path) => (update(attachments)..where((a) => a.id.equals(id))).write(AttachmentsCompanion(localPath: Value(path)));
+  /// Where a file is kept on this device. [size] is the file's own size,
+  /// written when the list of files did not know it.
+  Future<void> setAttachmentLocalPath(int id, String? path, {int? size}) async {
+    await (update(attachments)..where((a) => a.id.equals(id))).write(AttachmentsCompanion(localPath: Value(path)));
+    if (size != null && size > 0) {
+      await (update(attachments)..where((a) => a.id.equals(id) & a.size.isSmallerOrEqualValue(0))).write(AttachmentsCompanion(size: Value(size)));
+    }
+  }
 }

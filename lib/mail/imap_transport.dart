@@ -290,13 +290,25 @@ class ImapTransport implements MailTransport {
     if (m == null) throw MailTransportException('Message $uid not found on server');
     // The whole email is here already: its files come along, so they need
     // not be fetched again when clicked.
+    return wholeEmail(m);
+  }
+
+  /// The words and files of a whole email, each file with its real size.
+  static RemoteMessageBody wholeEmail(MimeMessage m) {
     final body = bodyFromMime(m);
+    final parts = partsFromMime(m, [for (final a in body.attachments) a.partId]);
+    // A whole email does not say how big its files are; the files do.
     return RemoteMessageBody(
       text: body.text,
       html: body.html,
-      attachments: body.attachments,
+      attachments: [
+        for (final a in body.attachments)
+          a.size > 0 || parts[a.partId] == null
+              ? a
+              : RemoteAttachment(partId: a.partId, fileName: a.fileName, mimeType: a.mimeType, size: parts[a.partId]!.length, contentId: a.contentId, isInline: a.isInline),
+      ],
       calendar: body.calendar,
-      parts: partsFromMime(m, [for (final a in body.attachments) a.partId]),
+      parts: parts,
     );
   }
 

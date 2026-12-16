@@ -44,6 +44,16 @@ class AndroidBridge {
   /// the browser when the app is not on the phone. False when neither opened.
   Future<bool> openCalendarEvent(String link) async => await _channel.invokeMethod<bool>('openCalendarEvent', {'link': link}) ?? false;
 
+  /// Hands a kept file to whatever app on the phone opens its kind of file.
+  /// 'opened', or 'none' when no app on the phone can open it.
+  Future<String> openFile(String path, String name, String mimeType) async =>
+      await _channel.invokeMethod<String>('openFile', {'path': path, 'name': name, 'mime': mimeType}) ?? 'none';
+
+  /// Copies a kept file into the phone's Downloads. Returns the name it was
+  /// saved under, or null when it could not be saved.
+  Future<String?> saveToDownloads(String path, String name, String mimeType) =>
+      _channel.invokeMethod<String>('saveToDownloads', {'path': path, 'name': name, 'mime': mimeType});
+
   /// Whether the phone lets Précis show alerts.
   Future<bool> alertsAllowed() async => await _channel.invokeMethod<bool>('alertsAllowed') ?? false;
 

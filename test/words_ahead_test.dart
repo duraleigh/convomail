@@ -125,14 +125,14 @@ void main() {
     expect(File(picture.localPath!).readAsBytesSync(), png);
   });
 
-  int withFile(String subject, Uint8List pdf, {int size = 30000}) {
+  int withFile(String subject, Uint8List pdf, {int size = 30000, int fileSize = 20}) {
     final uid = got(
       subject,
       ago(hours: 1),
       size: size,
-      body: const RemoteMessageBody(
+      body: RemoteMessageBody(
         html: '<p>Attached.</p>',
-        attachments: [RemoteAttachment(partId: '2', fileName: 'Attendance.pdf', mimeType: 'application/pdf', size: 20)],
+        attachments: [RemoteAttachment(partId: '2', fileName: 'Attendance.pdf', mimeType: 'application/pdf', size: fileSize)],
       ),
     );
     imap.folder('INBOX').parts[uid] = {'2': pdf};
@@ -149,6 +149,15 @@ void main() {
     expect(file.localPath, isNotNull, reason: 'kept when the email came down');
     expect(File(file.localPath!).readAsBytesSync(), pdf);
     expect(imap.log.where((l) => l.startsWith('parts')), isEmpty, reason: 'the whole email was already here');
+  });
+
+  test('a kept file whose size the email did not give gets its real size, so it never shows as 0 B', () async {
+    final pdf = Uint8List.fromList(List<int>.generate(37, (i) => i));
+    withFile('No size', pdf, fileSize: 0);
+    final syncer = await sync();
+    expect(await syncer.readWordsAhead(), 1);
+    final file = (await db.attachmentsForMessage((await mail('No size')).id)).single;
+    expect(file.size, 37);
   });
 
   test('with the PC limit, a big email is read ahead too, so its files are kept', () async {
