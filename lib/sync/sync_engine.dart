@@ -769,6 +769,7 @@ class AccountSyncer {
   /// messages it went through.
   Future<int> _timelyPass({int batch = 40}) async {
     await db.recheckDeliveriesOnce();
+    await timely.recheckDeliveriesAgainOnce();
     final pending = await db.messagesForTimelyCheck(account.id, limit: batch);
     String? selected;
     for (final m in pending) {

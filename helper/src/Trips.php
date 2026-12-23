@@ -206,6 +206,7 @@ final class Trips
         if (!$this->readings->ready()) {
             return 0;
         }
+        $this->recheckWhoOnce();
         $started = microtime(true);
         $db = $this->store->db;
         $now = $this->store->now();
@@ -402,6 +403,8 @@ final class Trips
         $itinerary = $auto && ($what === 'confirmed' || $what === 'changed');
         $whole = $itinerary && ($data['whole'] ?? false) === true;
         $codes = [];
+        // Bookings this email names no traveler for: their other mail is read too.
+        $unnamed = [];
 
         foreach (is_array($data['legs'] ?? null) ? array_slice($data['legs'], 0, 12) : [] as $l) {
             if (!is_array($l)) {
@@ -449,10 +452,38 @@ final class Trips
                     }
                 }
                 $this->noteOthersLeg($leg, $others);
+                // A booking the email says is somebody else's is theirs in
+                // every leg, not only the one this email shows: one email
+                // may show a whole trip as one line (LAS to CHS) while the
+                // legs kept are its flights (LAS to ATL, ATL to CHS).
+                if ($says === 'no' && $named && $leg['loc'] !== '') {
+                    $this->dropBooking($leg['loc']);
+                }
+                continue;
+            }
+            // Whether the email names the owner among the people on this leg.
+            $mine = $says === 'yes' && $named;
+            $wasMine = $old !== null && (string) ($old['who'] ?? '') === 'named';
+            // One person is on one plane at a time: a leg that does not name
+            // the owner, at the same time as a leg that does, is somebody
+            // else's (mail about a trip the owner booked for someone else
+            // comes to the owner too, and often says only "your flight").
+            if (!$mine && !$wasMine && $this->clashesWithOwners($leg, $key)) {
+                if ($old !== null) {
+                    $asked = (string) ($old['ask'] ?? '');
+                    $this->store->remove('leg', $key);
+                    if ($asked !== '') {
+                        $this->settle($asked);
+                    }
+                }
+                $this->noteOthersLeg($leg, $others);
                 continue;
             }
             if ($others !== null) {
                 $this->forgetOthersLeg($others);
+            }
+            if (!$named && !$wasMine && $leg['loc'] !== '') {
+                $unnamed[$leg['loc']] = true;
             }
 
             $new = $old ?? ['state' => '', 'state_at' => 0, 'news_at' => 0, 'mid' => '', 'mid_at' => 0, 'auto' => false, 'checkin' => '', 'was_dep' => '', 'was_arr' => '', 'ask' => ''];
@@ -531,10 +562,17 @@ final class Trips
                     $this->settle($asked);
                 }
             }
+            // "named": an email named the owner among its travelers.
+            // "assumed": no email has said who travels on it yet.
+            $new['who'] = $mine || $wasMine ? 'named' : 'assumed';
             $new['at'] = $this->store->now();
             $this->store->put('leg', $key, $new);
+            if ($new['who'] === 'named') {
+                $this->dropClashing($new, $key);
+            }
         }
         $this->replaced(array_map('strval', array_keys($codes)));
+        $this->readRestOf(array_map('strval', array_keys($unnamed)), (int) ($e['account_id'] ?? 0), (int) ($e['id'] ?? 0));
 
         foreach (is_array($data['bookings'] ?? null) ? array_slice($data['bookings'], 0, 8) : [] as $b) {
             if (!is_array($b)) {
@@ -763,6 +801,185 @@ final class Trips
     /** Legs the mail said the owner does not travel on: what is needed to know one again, no names. */
     private const OTHERS = 'trips.others';
 
+    /**
+     * Takes off Travel every leg of the booking [$loc] that no email has
+     * named the owner on, and remembers each as somebody else's.
+     */
+    private function dropBooking(string $loc): void
+    {
+        foreach ($this->store->itemsOf('leg') as $k => $l) {
+            if ((string) ($l['loc'] ?? '') !== $loc || (string) ($l['who'] ?? '') === 'named') {
+                continue;
+            }
+            $this->dropLeg((string) $k, $l);
+        }
+    }
+
+    /** @param array<string, mixed> $l */
+    private function dropLeg(string $key, array $l): void
+    {
+        $asked = (string) ($l['ask'] ?? '');
+        $this->store->remove('leg', $key);
+        if ($asked !== '') {
+            $this->settle($asked);
+        }
+        $leg = ['loc' => (string) ($l['loc'] ?? ''), 'number' => (string) ($l['number'] ?? ''), 'dep_at' => isset($l['dep_at']) ? (int) $l['dep_at'] : null];
+        $this->noteOthersLeg($leg, $this->othersLeg($leg));
+    }
+
+    /**
+     * The time a leg takes up: from its departure to its arrival (an hour
+     * when the arrival is not known). Null when its departure is not known.
+     *
+     * @param array<string, mixed> $l
+     * @return array{0: int, 1: int}|null
+     */
+    private static function span(array $l): ?array
+    {
+        $dep = isset($l['dep_at']) && is_int($l['dep_at']) ? $l['dep_at'] : null;
+        if ($dep === null) {
+            return null;
+        }
+        $arr = isset($l['arr_at']) && is_int($l['arr_at']) && $l['arr_at'] > $dep ? $l['arr_at'] : $dep + 3600;
+        return [$dep, $arr];
+    }
+
+    /** @param array<string, mixed> $a @param array<string, mixed> $b */
+    private static function clash(array $a, array $b): bool
+    {
+        $x = self::span($a);
+        $y = self::span($b);
+        return $x !== null && $y !== null && $x[0] < $y[1] && $y[0] < $x[1];
+    }
+
+    /**
+     * Whether [$leg] is at the same time as another leg an email named the
+     * owner on (one not cancelled, and not the same flight).
+     *
+     * @param array<string, mixed> $leg
+     */
+    private function clashesWithOwners(array $leg, string $key): bool
+    {
+        foreach ($this->store->itemsOf('leg') as $k => $l) {
+            if ((string) $k === $key || (string) ($l['who'] ?? '') !== 'named' || (string) ($l['state'] ?? '') === 'cancelled') {
+                continue;
+            }
+            if (self::clash($leg, $l)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * A leg the owner is named on is where the owner is: any other leg at
+     * the same time that no email named the owner on is somebody else's.
+     *
+     * @param array<string, mixed> $mine
+     */
+    private function dropClashing(array $mine, string $key): void
+    {
+        if ((string) ($mine['state'] ?? '') === 'cancelled') {
+            return;
+        }
+        foreach ($this->store->itemsOf('leg') as $k => $l) {
+            if ((string) $k === $key || (string) ($l['who'] ?? '') === 'named') {
+                continue;
+            }
+            if (self::clash($mine, $l)) {
+                $this->dropLeg((string) $k, $l);
+            }
+        }
+    }
+
+    private const ASKED = 'trips.asked';
+
+    private const WHO_CHECKED = 'trips.who.checked';
+
+    /**
+     * Once (Dec 23, 2026): legs kept before the helper remembered who an
+     * email named on them. Every email of each upcoming leg's booking is
+     * read again, so a leg somebody else travels on comes off Travel (Dec
+     * 24: a passenger's Delta flights, booked by the owner, were taken for
+     * the owner's own, at the same hour as his American flight).
+     */
+    public function recheckWhoOnce(): int
+    {
+        if ($this->store->get(self::WHO_CHECKED, '') === '1') {
+            return 0;
+        }
+        $this->store->set(self::WHO_CHECKED, '1');
+        $db = $this->store->db;
+        $now = $this->store->now();
+        $codes = [];
+        foreach ($this->store->itemsOf('leg') as $l) {
+            $span = self::span($l);
+            if (isset($l['who']) || ($span !== null && $span[1] < $now)) {
+                continue;
+            }
+            $loc = (string) ($l['loc'] ?? '');
+            $mid = (string) ($l['mid'] ?? '');
+            $row = $mid === '' ? null : $db->one('SELECT e.id, e.account_id FROM {emails} e JOIN {readings} r ON r.email_id = e.id WHERE e.message_id = ? AND e.gone = 0', [$mid]);
+            if ($row === null) {
+                continue;
+            }
+            $db->run('UPDATE {readings} SET detail = ?, detail_tries = 0, detail_after = 0 WHERE email_id = ?', [self::WANTED, (int) $row['id']]);
+            if ($loc !== '') {
+                $codes[(int) $row['account_id']][$loc] = true;
+            }
+        }
+        foreach ($codes as $account => $locs) {
+            $this->readRestOf(array_map('strval', array_keys($locs)), (int) $account, 0, true);
+        }
+        return (int) $db->val('SELECT COUNT(*) FROM {readings} WHERE detail = ?', [self::WANTED]);
+    }
+
+    /**
+     * A booking whose email names nobody: the rest of its mail (found by its
+     * confirmation code) is read for who travels on it. The airline often
+     * names the traveler in only one of its emails (Delta, Dec 2026: "What
+     * You Can Look Forward To" named the passenger; the check-in notice
+     * said only "your flight"). Each code is looked for once.
+     *
+     * @param list<string> $codes
+     */
+    private function readRestOf(array $codes, int $accountId, int $emailId, bool $again = false): void
+    {
+        if ($codes === [] || $accountId <= 0) {
+            return;
+        }
+        $asked = json_decode((string) $this->store->get(self::ASKED, '[]'), true);
+        $asked = is_array($asked) ? array_values(array_filter($asked, 'is_string')) : [];
+        $db = $this->store->db;
+        foreach ($codes as $code) {
+            if ((!$again && in_array($code, $asked, true)) || !preg_match('~^[A-Z0-9]{5,8}$~', $code)) {
+                continue;
+            }
+            try {
+                $ids = $this->google->listIds($accountId, '"' . $code . '" newer_than:180d', null, 10)['ids'];
+            } catch (\Throwable $err) {
+                // Not now: the next email about it will look again.
+                continue;
+            }
+            if (!in_array($code, $asked, true)) {
+                $asked[] = $code;
+            }
+            if ($ids === []) {
+                continue;
+            }
+            $marks = implode(',', array_fill(0, count($ids), '?'));
+            $rows = $db->all('SELECT e.id, r.detail FROM {emails} e JOIN {readings} r ON r.email_id = e.id
+                WHERE e.account_id = ? AND e.gone = 0 AND e.gmail_id IN (' . $marks . ')', array_merge([$accountId], $ids));
+            foreach ($rows as $r) {
+                if ((int) $r['id'] === $emailId || (int) $r['detail'] === self::WANTED || (!$again && (int) $r['detail'] === self::DONE)) {
+                    continue;
+                }
+                $db->run('UPDATE {readings} SET detail = ?, detail_tries = 0, detail_after = 0 WHERE email_id = ?', [self::WANTED, (int) $r['id']]);
+            }
+        }
+        $this->store->set(self::ASKED, (string) json_encode(array_slice($asked, -100)));
+    }
+
     /** @return list<array{loc: string, number: string, at: ?int, seen: int}> */
     private function othersLegs(): array
     {
@@ -772,8 +989,9 @@ final class Trips
 
     /**
      * Which remembered leg of somebody else's [$leg] is, or null. The same
-     * confirmation code when both have one; otherwise the same number on
-     * about the same day (or with no day given).
+     * confirmation code when both have one (one code is one booking, so
+     * every flight of it); otherwise the same number on about the same day
+     * (or with no day given).
      *
      * @param array<string, mixed> $leg
      */
@@ -783,7 +1001,7 @@ final class Trips
             $sameNumber = $leg['number'] !== '' && (string) ($o['number'] ?? '') === $leg['number'];
             $oLoc = (string) ($o['loc'] ?? '');
             if ($leg['loc'] !== '' && $oLoc !== '') {
-                if ($oLoc === $leg['loc'] && ($sameNumber || $leg['number'] === '' || (string) ($o['number'] ?? '') === '')) {
+                if ($oLoc === $leg['loc']) {
                     return $i;
                 }
                 continue;

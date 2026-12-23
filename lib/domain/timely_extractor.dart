@@ -504,26 +504,44 @@ class TimelyExtractor {
     return (10 - sum % 10) % 10 == digits.codeUnitAt(digits.length - 1) - 48;
   }
 
+  /// A web address: its letters are a jumble, not words.
+  static final _link = RegExp(r'(?:https?://|www\.)\S+', caseSensitive: false);
+
+  /// Words that say a number after them is a package's: "Tracking number:",
+  /// "Waybill", "Shipment". Nothing but punctuation and space may come
+  /// between them and the number.
+  static final _trackingLabel = RegExp(r'\b(?:tracking|track|waybill|airbill|shipment|package|parcel)\b[^\n\d]{0,40}$', caseSensitive: false);
+
+  /// Whether the number at [at] in [text] is labelled as a package's.
+  static bool _labelled(String text, int at) => _trackingLabel.hasMatch(text.substring(at > 60 ? at - 60 : 0, at));
+
   /// Finds a tracking number and its carrier in [text].
+  ///
+  /// A carrier counts only when its name is a word of the email's own (not
+  /// letters inside a web address: a Delta email once had "dhl" in a link's
+  /// jumble). A DHL or FedEx number is only digits, like a phone, member or
+  /// account number, so it counts only when the email labels it as a
+  /// package's: a SkyMiles number is not a DHL parcel.
   static (String, String)? _tracking(String text) {
+    text = text.replaceAll(_link, ' ');
     for (final match in _ups.allMatches(text)) {
       if (_validUps(match.group(0)!)) return (match.group(0)!, 'UPS');
     }
     final amazon = _amazon.firstMatch(text);
     if (amazon != null) return (amazon.group(0)!, 'Amazon');
-    final lower = text.toLowerCase();
+    bool named(String word) => RegExp('\\b$word\\b', caseSensitive: false).hasMatch(text);
     for (final match in _usps.allMatches(text)) {
       final t = match.group(0)!;
-      if (lower.contains('usps') || lower.contains('postal') || (RegExp(r'^\d+$').hasMatch(t) && _validMod10(t))) return (t, 'USPS');
+      if (named('usps') || named('postal') || (RegExp(r'^\d+$').hasMatch(t) && _validMod10(t))) return (t, 'USPS');
     }
-    if (lower.contains('fedex')) {
+    if (named('fedex')) {
       for (final match in _fedex.allMatches(text)) {
-        return (match.group(0)!, 'FedEx');
+        if (_labelled(text, match.start)) return (match.group(0)!, 'FedEx');
       }
     }
-    if (lower.contains('dhl')) {
+    if (named('dhl')) {
       for (final match in _dhl.allMatches(text)) {
-        return (match.group(0)!, 'DHL');
+        if (_labelled(text, match.start)) return (match.group(0)!, 'DHL');
       }
     }
     return null;

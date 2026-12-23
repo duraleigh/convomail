@@ -429,6 +429,38 @@ void main() {
         expect(await checked(), isNotNull);
       });
 
+      test('once: a package card that was really an airline email is taken off, on every device; a real one stays', () async {
+        await sync();
+        await db.setHelperConnected(true);
+        final all = (await db.select(db.messages).get()).where((x) => !x.isFromMe).toList();
+        final airline = all[0];
+        final shop = all[1];
+        await db.customStatement("UPDATE messages SET subject = 'Your LAS > CHS Trip Details', message_id = '<trip-1@x>' WHERE id = ?", [airline.id]);
+        await db.customStatement("UPDATE messages SET subject = 'Your DHL shipment is on its way', message_id = '<ship-2@x>' WHERE id = ?", [shop.id]);
+        const tripWords = 'https://click.mail.airline.example/u/?qs=ABpQZmbDHlVxLgW8dx2\n4417790352 | SkyMiles Member\nThursday, December 24 LAS CHS';
+        await db.storeBody(airline.id, const RemoteMessageBody(text: tripWords));
+        await db.storeBody(shop.id, const RemoteMessageBody(text: 'DHL Express. Tracking number: 5528801463'));
+        final now = DateTime.now();
+        await db.delete(db.timelyItems).go();
+        // As an older version of the app left them: both taken for DHL parcels.
+        for (final (m, key) in [(airline, 'parcel:4417790352'), (shop, 'parcel:5528801463')]) {
+          final mail = (await db.select(db.messages).get()).firstWhere((x) => x.id == m.id);
+          await db.upsertTimely(mail, [TimelyFact(type: TimelyType.delivery, dedupeKey: key, title: 'Sender', detail: 'DHL', startsAt: now.add(const Duration(days: 1)))], now);
+        }
+        await db.delete(db.helperOutbox).go();
+
+        final service = TimelyService(db, ClassificationService(db));
+        expect(await service.recheckDeliveriesAgainOnce(now: now), 1);
+        Future<bool> off(String key) async => (await (db.select(db.timelyItems)..where((t) => t.dedupeKey.equals(key))).getSingle()).dismissedAt != null;
+        expect(await off('parcel:4417790352'), isTrue, reason: 'not a package');
+        expect(await off('parcel:5528801463'), isFalse, reason: 'a real package');
+        final told = await db.customSelect("SELECT k, data FROM helper_outbox WHERE kind = 'cardfix'").get();
+        expect([for (final r in told) '${r.read<String>('k')} ${r.read<String>('data')}'], ['timely:parcel:4417790352 {"off":true}'], reason: 'every device takes it off');
+        // Only once.
+        await db.customStatement('UPDATE timely_items SET dismissed_at = NULL');
+        expect(await service.recheckDeliveriesAgainOnce(now: now), 0);
+      });
+
       test('the same cards on every device: what is found here is told to the helper; what another device found shows here; the newer email wins in any order', () async {
         await sync();
         await db.setHelperConnected(true);

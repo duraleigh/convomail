@@ -209,9 +209,21 @@ final class FakeGoogle implements \Precis\Http
         }
         if ($rest === 'messages') {
             $days = preg_match('~newer_than:(\d+)d~', (string) ($q['q'] ?? ''), $m) === 1 ? (int) $m[1] : 3650;
+            // A quoted phrase: only the emails whose subject or words hold it.
+            $phrase = preg_match('~"([^"]+)"~', (string) ($q['q'] ?? ''), $m) === 1 ? $m[1] : null;
+            $holds = static function (array $msg) use ($phrase): bool {
+                if ($phrase === null) {
+                    return true;
+                }
+                $text = (string) json_encode($msg['payload']['headers']);
+                foreach ($msg['payload']['parts'] ?? [] as $p) {
+                    $text .= (string) base64_decode(strtr((string) ($p['body']['data'] ?? ''), '-_', '+/'));
+                }
+                return stripos($text, $phrase) !== false;
+            };
             $ids = [];
             foreach ($this->messages as $id => $msg) {
-                if ((int) $msg['internalDate'] / 1000 >= $this->clock->now - $days * 86400 && !in_array('DRAFT', $msg['labelIds'], true)) {
+                if ((int) $msg['internalDate'] / 1000 >= $this->clock->now - $days * 86400 && !in_array('DRAFT', $msg['labelIds'], true) && $holds($msg)) {
                     $ids[$id] = (int) $msg['internalDate'];
                 }
             }

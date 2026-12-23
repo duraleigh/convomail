@@ -135,6 +135,21 @@ void main() {
       expect(read('Free shipping this weekend only!'), isEmpty);
       expect(read('Sale: 30% off and free shipping', text: 'Delivered to your door'), isEmpty);
     });
+
+    test('an airline email is not a DHL parcel: "dhl" inside a link is not the carrier, and a member number is not a tracking number', () {
+      const text = 'Review your trip. https://click.mail.airline.example/u/?qs=ABpQZmbDHlVxLgW8dx2\n'
+          '4417790352 | SkyMiles Member | 8,733 Miles\nNora Gates\nThursday, December 24 LAS CHS Confirmation # QX7PLM';
+      expect(read('Your LAS > CHS Trip Details', text: text, fromName: 'Airline').where((f) => f.type == TimelyType.delivery), isEmpty);
+      // Even with the carrier named, a number nobody calls a package's is not one.
+      expect(read('Your account with DHL', text: 'Member number 4417790352. Call us at 8005551234.').where((f) => f.type == TimelyType.delivery), isEmpty);
+    });
+
+    test('a DHL or FedEx number labelled as a package\'s is still found', () {
+      final dhl = read('Your DHL shipment is on its way', text: 'DHL Express. Tracking number: 4417790352').single;
+      expect((dhl.type, dhl.detail, dhl.dedupeKey), (TimelyType.delivery, 'DHL', 'parcel:4417790352'));
+      final fedex = read('Your order has shipped', text: 'Shipped with FedEx. Track your package: 771234567890').single;
+      expect((fedex.detail, fedex.dedupeKey), ('FedEx', 'parcel:771234567890'));
+    });
   });
 
   group('travel', () {

@@ -87,6 +87,121 @@ return [
         same(['AA0455|2026-11-24|LAX|CLT', 'AA2302|2026-11-21|DFW|LAX'], array_keys($w->store->itemsOf('leg')));
     },
 
+    'a booking whose check-in names nobody has its other mail read: the one email that names the passenger takes every flight of it off Travel, and later mail about it stays off' => function () use ($world, $read, $first, $leg, $found): void {
+        $delta = ['From' => 'Delta Air Lines <deltaairlines@t.delta.example>', 'To' => 'me@example.com', 'List-Unsubscribe' => '<mailto:u@delta.example>'];
+        $zones = static fn (string $dz, string $az, array $more = []): array => $more + ['carrier' => 'Delta Air Lines', 'departs_zone' => $dz, 'arrives_zone' => $az, 'locator' => 'SWX4QP'];
+        $answers = [
+            // Not travel at first sight, so not read in full on its own; it is the only email that names the passenger.
+            'Look Forward To' => [false, $found([$leg('', 'LAS', 'CHS', '2026-11-24T00:37', '', $zones('America/Los_Angeles', 'America/New_York', ['travelers' => ['Stephen Washington'], 'owner_travels' => 'no']))], 'other')],
+            'Time To Check In' => [true, $found([
+                $leg('DL857', 'LAS', 'ATL', '2026-11-24T00:37', '2026-11-24T07:11', $zones('America/Los_Angeles', 'America/New_York', ['owner_travels' => 'yes'])),
+                $leg('DL3091', 'ATL', 'CHS', '2026-11-24T09:05', '2026-11-24T10:13', $zones('America/New_York', 'America/New_York', ['owner_travels' => 'yes'])),
+            ], 'checkin_open')],
+            'Weather' => [true, $found([$leg('DL857', 'LAS', 'ATL', '2026-11-24T00:37', '2026-11-24T07:11', $zones('America/Los_Angeles', 'America/New_York', ['owner_travels' => 'yes']))], 'other')],
+        ];
+        $fullReads = [];
+        [$w, $trips] = $world(static function (string $email, bool $full) use ($answers, $first, &$fullReads): array {
+            foreach ($answers as $subject => [$travel, $answer]) {
+                if (str_contains($email, $subject)) {
+                    if ($full) {
+                        $fullReads[] = $subject;
+                        return $answer;
+                    }
+                    return $travel ? $first('travel', 'A flight.') : $first('none');
+                }
+            }
+            return $first('none');
+        });
+        $w->arriveWith($delta + ['Subject' => 'What You Can Look Forward To On Your Flight'], "Stephen Washington\nLAS CHS\nConfirmation Number SWX4QP", null, ['INBOX', 'UNREAD'], $w->clock->now - 5 * 86400);
+        same(0, $read($w, $trips), 'not travel at first sight: not read in full');
+        $w->arriveWith($delta + ['Subject' => "It's Time To Check In For Your Flight"], "Confirmation Number SWX4QP\nYour flight on Tuesday is available for check-in.\nDL 857 LAS ATL 30F\nDL 3091 ATL CHS 22A");
+        same(1, $read($w, $trips));
+        same(2, count($w->store->itemsOf('leg')), 'nobody named yet: taken for the owner\'s for now');
+        // Its other mail, found by its code, is read next, and names the passenger.
+        same(1, $trips->work());
+        same(["Time To Check In", 'Look Forward To'], $fullReads);
+        same([], $w->store->itemsOf('leg'), 'every flight of the booking is off, not only the one the email shows');
+        // A later email about it that names nobody stays off.
+        $w->later(3600);
+        $w->arriveWith($delta + ['Subject' => 'Weather May Affect Your Travel Plans'], 'DL 857. Confirmation Number SWX4QP.');
+        same(1, $read($w, $trips));
+        same([], $w->store->itemsOf('leg'));
+        // Each code is looked for once.
+        same(0, $trips->work());
+    },
+
+    'one person is on one plane at a time: a flight that names nobody, at the hour of a flight that names the owner, is somebody else\'s, in whichever order the emails come' => function () use ($world, $read, $first, $leg, $found, $airline): void {
+        $delta = ['From' => 'Delta Air Lines <deltaairlines@t.delta.example>', 'To' => 'me@example.com', 'List-Unsubscribe' => '<mailto:u@delta.example>'];
+        $answers = [
+            'Your trip confirmation' => $found([
+                $leg('AA1166', 'LAS', 'DFW', '2026-11-24T00:30', '2026-11-24T05:07', ['departs_zone' => 'America/Los_Angeles', 'arrives_zone' => 'America/Chicago', 'travelers' => ['Me Example'], 'owner_travels' => 'yes', 'locator' => 'LQFVMS']),
+                $leg('AA2683', 'DFW', 'RDU', '2026-11-24T07:10', '2026-11-24T10:50', ['travelers' => ['Me Example'], 'owner_travels' => 'yes', 'locator' => 'LQFVMS']),
+            ]),
+            'Check In For Your Flight' => $found([$leg('DL857', 'LAS', 'ATL', '2026-11-24T00:37', '2026-11-24T07:11', ['carrier' => 'Delta Air Lines', 'departs_zone' => 'America/Los_Angeles', 'arrives_zone' => 'America/New_York', 'owner_travels' => 'yes', 'locator' => 'HJ4GXU'])], 'checkin_open'),
+            'Next week' => $found([$leg('DL100', 'RDU', 'LGA', '2026-11-30T08:00', '2026-11-30T09:30', ['carrier' => 'Delta Air Lines', 'owner_travels' => 'yes', 'locator' => 'NXT777'])]),
+        ];
+        $make = static function () use ($world, $answers, $first): array {
+            return $world(static function (string $email, bool $full) use ($answers, $first): array {
+                foreach ($answers as $subject => $answer) {
+                    if (str_contains($email, $subject)) {
+                        return $full ? $answer : $first('travel', 'A flight.');
+                    }
+                }
+                return $first('none');
+            });
+        };
+        $numbers = static fn (World $w): array => array_values(array_map(static fn (array $l): string => (string) $l['number'], $w->store->itemsOf('leg')));
+
+        // The owner's flight first: the other is kept off as it comes.
+        [$w, $trips] = $make();
+        $w->arriveWith($airline + ['Subject' => 'Your trip confirmation (LAS - RDU)'], 'Passenger: Me Example. Confirmation LQFVMS.');
+        $read($w, $trips);
+        $w->arriveWith($delta + ['Subject' => "It's Time To Check In For Your Flight"], 'Confirmation HJ4GXU. DL 857 LAS ATL.');
+        $read($w, $trips);
+        same(['AA1166', 'AA2683'], $numbers($w));
+
+        // The other first: it comes off when the owner's arrives.
+        [$w, $trips] = $make();
+        $w->arriveWith($delta + ['Subject' => "It's Time To Check In For Your Flight"], 'Confirmation HJ4GXU. DL 857 LAS ATL.');
+        $read($w, $trips);
+        same(['DL857'], $numbers($w), 'nobody named, nothing to say otherwise: kept for now');
+        $w->arriveWith($airline + ['Subject' => 'Your trip confirmation (LAS - RDU)'], 'Passenger: Me Example. Confirmation LQFVMS.');
+        $read($w, $trips);
+        same(['AA1166', 'AA2683'], $numbers($w));
+
+        // A flight that names nobody at another time is still taken for the owner's.
+        $w->arriveWith($delta + ['Subject' => 'Next week'], 'Confirmation NXT777. DL 100 RDU LGA.');
+        $read($w, $trips);
+        same(['AA1166', 'AA2683', 'DL100'], $numbers($w));
+    },
+
+    'once: flights kept before who travels on them was remembered have their booking\'s mail read again, and somebody else\'s come off' => function () use ($world, $read, $first, $leg, $found): void {
+        $delta = ['From' => 'Delta Air Lines <deltaairlines@t.delta.example>', 'To' => 'me@example.com', 'List-Unsubscribe' => '<mailto:u@delta.example>'];
+        $named = false;
+        [$w, $trips] = $world(static function (string $email, bool $full) use (&$named, $first, $leg, $found): array {
+            if (str_contains($email, 'Look Forward To')) {
+                return $full ? $found([$leg('', 'LAS', 'CHS', '2026-11-24T00:37', '', ['owner_travels' => 'no', 'travelers' => ['Stephen Washington'], 'locator' => 'SWX4QP'])], 'other') : $first('none');
+            }
+            return $full ? $found([$leg('DL857', 'LAS', 'ATL', '2026-11-24T00:37', '2026-11-24T07:11', ['departs_zone' => 'America/Los_Angeles', 'arrives_zone' => 'America/New_York', 'owner_travels' => 'yes', 'locator' => 'SWX4QP'])], 'checkin_open') : $first('travel', 'A flight.');
+        });
+        $w->arriveWith($delta + ['Subject' => 'What You Can Look Forward To On Your Flight'], "Stephen Washington\nConfirmation Number SWX4QP", null, ['INBOX', 'UNREAD'], $w->clock->now - 5 * 86400);
+        $w->arriveWith($delta + ['Subject' => "It's Time To Check In For Your Flight"], 'Confirmation Number SWX4QP. DL 857.');
+        $read($w, $trips);
+        // As an older helper left it: no "who", and its other mail never looked at.
+        foreach ($w->store->itemsOf('leg') as $k => $l) {
+            unset($l['who']);
+            $w->store->put('leg', (string) $k, $l);
+        }
+        $w->store->db->run("UPDATE {readings} SET detail = ? WHERE detail = ?", [Trips::NONE, Trips::WANTED]);
+        $w->store->set('trips.asked', '[]');
+        $w->store->set('trips.who.checked', '');
+        same(1, count($w->store->itemsOf('leg')));
+
+        $trips->work();
+        same([], $w->store->itemsOf('leg'));
+        same('1', $w->store->get('trips.who.checked', ''), 'only once');
+    },
+
     'a flight already on the card comes off when its email is read again and names somebody else as the passenger' => function () use ($world, $read, $first, $leg, $found, $airline): void {
         $mine = true;
         [$w, $trips] = $world(static function (string $email, bool $full) use (&$mine, $first, $leg, $found): array {
