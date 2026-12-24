@@ -169,10 +169,7 @@ class WindowsIntegration with TrayListener, WindowListener {
     }
   }
 
-  Future<void> showWindow() async {
-    await windowManager.show();
-    await windowManager.focus();
-  }
+  Future<void> showWindow() => openWindowMaximized();
 
   Future<void> hideWindow() => windowManager.hide();
 
@@ -226,3 +223,11 @@ class WindowsIntegration with TrayListener, WindowListener {
 }
 
 final windowsIntegrationProvider = Provider<WindowsIntegration?>((ref) => null);
+
+/// Every time the window opens on a computer it fills the screen: at start,
+/// from the tray, from an alert, from a mailto: link.
+Future<void> openWindowMaximized() async {
+  await windowManager.show();
+  await windowManager.maximize();
+  await windowManager.focus();
+}

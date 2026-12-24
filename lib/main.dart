@@ -189,10 +189,7 @@ Future<void> main(List<String> args) async {
     // Windows' acrylic behind it.
     windowHandle = await windowManager.getId();
     await windowManager.waitUntilReadyToShow(options, () async {
-      if (!StartupArgs.minimized) {
-        await windowManager.show();
-        await windowManager.focus();
-      }
+      if (!StartupArgs.minimized) await openWindowMaximized();
     });
   }
   final container = ProviderContainer(overrides: [
@@ -237,8 +234,7 @@ int windowHandle = 0;
 
 Future<void> _showWindow() async {
   if (!Platform.isWindows) return;
-  await windowManager.show();
-  await windowManager.focus();
+  await openWindowMaximized();
 }
 
 void _requestCompose() {
