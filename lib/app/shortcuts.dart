@@ -20,6 +20,19 @@ class FocusSearchIntent extends Intent {
   const FocusSearchIntent();
 }
 
+/// "/" on its own: search, but only when no typing box has the cursor.
+/// In an email, the search box or any other box, "/" is just a letter.
+class SlashSearchIntent extends Intent {
+  const SlashSearchIntent();
+}
+
+/// True when the cursor is in a box you type in.
+bool typingInABox() {
+  final context = FocusManager.instance.primaryFocus?.context;
+  if (context == null) return false;
+  return context.widget is EditableText || context.findAncestorStateOfType<EditableTextState>() != null;
+}
+
 /// Ctrl+C while words are highlighted inside a designed email.
 class CopyWebSelectionIntent extends Intent {
   const CopyWebSelectionIntent();
@@ -39,14 +52,14 @@ abstract final class AppShortcuts {
     // Only acts when words are highlighted in a designed email; otherwise
     // Ctrl+C goes on to whatever text is selected in the app itself.
     const SingleActivator(LogicalKeyboardKey.keyC, control: true): const CopyWebSelectionIntent(),
-    const SingleActivator(LogicalKeyboardKey.slash): const FocusSearchIntent(),
+    const SingleActivator(LogicalKeyboardKey.slash): const SlashSearchIntent(),
   };
 
   /// Human-readable list for the Settings screen.
   static const List<(String, String)> descriptions = [
     ('Ctrl+1 … Ctrl+6', 'Switch to Précis, Focus, Chats, Feed, Noise, Settings'),
     ('Ctrl+N', 'New message'),
-    ('Ctrl+F or /', 'Search'),
+    ('Ctrl+F, or / when not typing', 'Search'),
     ('R / Shift+R / F', 'Reply / Reply all / Forward the selected conversation'),
     ('Ctrl+Enter', 'Send the message being composed'),
     ('Esc', 'Close the composer (the draft is kept)'),
@@ -67,6 +80,21 @@ class _CopyWebSelectionAction extends Action<CopyWebSelectionIntent> {
   }
 }
 
+/// Steps aside while typing, so the "/" goes into the box.
+class _SlashSearchAction extends Action<SlashSearchIntent> {
+  _SlashSearchAction(this._search);
+  final VoidCallback _search;
+
+  @override
+  bool isEnabled(SlashSearchIntent intent) => !typingInABox();
+
+  @override
+  Object? invoke(SlashSearchIntent intent) {
+    _search();
+    return null;
+  }
+}
+
 /// Global focus node for the search field so the shortcut can reach it.
 final searchFocusProvider = Provider<FocusNode>((ref) {
   final node = FocusNode(debugLabel: 'search');
@@ -82,6 +110,13 @@ class AppShortcutScope extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    void openSearch() {
+      // Feed and Noise have the same search bar; anywhere else goes to Chats.
+      if (!ref.read(destinationProvider).isList) ref.read(destinationProvider.notifier).select(Destination.chats);
+      ref.read(searchOpenProvider.notifier).open();
+      ref.read(searchFocusProvider).requestFocus();
+    }
+
     return Shortcuts(
       shortcuts: AppShortcuts.table,
       child: FocusScope(
@@ -101,12 +136,10 @@ class AppShortcutScope extends ConsumerWidget {
           }),
           CopyWebSelectionIntent: _CopyWebSelectionAction(),
           FocusSearchIntent: CallbackAction<FocusSearchIntent>(onInvoke: (_) {
-            // Feed and Noise have the same search bar; anywhere else goes to Chats.
-            if (!ref.read(destinationProvider).isList) ref.read(destinationProvider.notifier).select(Destination.chats);
-            ref.read(searchOpenProvider.notifier).open();
-            ref.read(searchFocusProvider).requestFocus();
+            openSearch();
             return null;
           }),
+          SlashSearchIntent: _SlashSearchAction(openSearch),
           },
           child: Focus(autofocus: true, child: child),
         ),
