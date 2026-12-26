@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/account_scope.dart';
 import '../../app/destinations.dart';
 import '../../app/people_state.dart';
+import '../../app/person_list.dart';
 import '../../app/search_state.dart';
 import '../../app/settings.dart';
 import '../../app/shortcuts.dart';
@@ -121,10 +122,24 @@ class _PcSearchBarState extends ConsumerState<PcSearchBar> {
     if (_portal.isShowing) _portal.hide();
   }
 
+  /// The person's every email in the left column, their newest on the right.
   void _openPerson(PeopleRow row) {
     if (_portal.isShowing) _portal.hide();
     _focus.unfocus();
-    unawaited(openRow(ref.read, row.rowKey));
+    _controller.clear();
+    unawaited(showPersonList(ref.read, row));
+  }
+
+  /// Enter: a name that matches exactly one person opens that person;
+  /// anything else searches all mail.
+  void _submit(String v) {
+    final only = peopleMatching(ref.read(listRowsProvider(InboxTab.people)).value ?? const <PeopleRow>[], v);
+    if (only.length == 1) {
+      _openPerson(only.single);
+      return;
+    }
+    _search(v);
+    _focus.requestFocus();
   }
 
   void _clear() {
@@ -207,10 +222,7 @@ class _PcSearchBarState extends ConsumerState<PcSearchBar> {
                         hintText: 'Search in mail',
                         hintStyle: TextStyle(fontSize: 16, color: scheme.onSurfaceVariant),
                       ),
-                      onSubmitted: (v) {
-                        _search(v);
-                        _focus.requestFocus();
-                      },
+                      onSubmitted: _submit,
                     ),
                   ),
                   if (_controller.text.isNotEmpty) IconButton(key: const ValueKey('top-search-clear'), tooltip: 'Clear', icon: const AppIcon(Icons.close_rounded), onPressed: _clear),
@@ -273,7 +285,10 @@ class _SearchList extends ConsumerWidget {
     final look = PhoneLook.of(context)!;
     final q = text.trim().toLowerCase();
     final rows = ref.watch(listRowsProvider(InboxTab.people)).value ?? const <PeopleRow>[];
-    final people = q.isEmpty ? const <PeopleRow>[] : rows.where((r) => r.title.toLowerCase().contains(q) || r.identityKey.toLowerCase().contains(q)).take(4).toList();
+    final matching = peopleMatching(rows, q);
+    final people = matching.take(4).toList();
+    // Enter opens the person when only one matches; otherwise it searches.
+    final enterOpensPerson = matching.length == 1;
     final recent = ref.watch(recentSearchesProvider).where((s) => q.isEmpty || (s.toLowerCase().contains(q) && s.toLowerCase() != q)).take(q.isEmpty ? 5 : 3).toList();
     final small = TextStyle(fontSize: 13, color: scheme.onSurfaceVariant);
 
@@ -314,6 +329,7 @@ class _SearchList extends ConsumerWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
+                end: enterOpensPerson ? Text('Enter', style: small.copyWith(fontSize: 11)) : null,
                 onTap: () => onPerson(p),
               ),
             if (people.isNotEmpty && (recent.isNotEmpty || q.isNotEmpty)) Divider(height: 9, thickness: 1, color: look.line),
@@ -329,7 +345,7 @@ class _SearchList extends ConsumerWidget {
                 key: const ValueKey('search-all'),
                 lead: AppIcon(Icons.search_rounded, size: 20, color: scheme.onSurfaceVariant),
                 body: Text('Search all mail for “${text.trim()}”', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: scheme.onSurface)),
-                end: Text('Enter', style: small.copyWith(fontSize: 11)),
+                end: enterOpensPerson ? null : Text('Enter', style: small.copyWith(fontSize: 11)),
                 onTap: () => onSearch(text),
               ),
             ],

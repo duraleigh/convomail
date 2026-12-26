@@ -9,6 +9,7 @@ import '../../../app/account_scope.dart';
 import '../../../app/compose_state.dart';
 import '../../../app/destinations.dart';
 import '../../../app/people_state.dart';
+import '../../../app/person_list.dart';
 import '../../../app/search_state.dart';
 import '../../../app/settings_navigation.dart';
 import '../../../app/time_format.dart';
@@ -35,6 +36,7 @@ import '../../widgets/tonal_avatar.dart';
 import 'edit_sender_dialog.dart';
 import 'later_dialogs.dart';
 import 'merge_people_dialog.dart';
+import 'person_emails_view.dart';
 import 'person_row.dart';
 import 'search_results_view.dart';
 import 'selective_keep_dialog.dart';
@@ -426,6 +428,26 @@ class _PeopleListPaneState extends ConsumerState<PeopleListPane> {
       ];
     }
     if (ref.watch(searchActiveProvider)) return const [];
+    // A person picked from the search bar: their name, and a way back.
+    final person = ref.watch(personListProvider);
+    if (person != null) {
+      final n = personEmailCount(ref, person);
+      return [
+        PhoneAppBar(
+          key: const ValueKey('person-list-bar'),
+          backIcon: Icons.close_rounded,
+          backTooltip: 'Back to the list',
+          onBack: () => ref.read(personListProvider.notifier).close(),
+          titleWidget: Row(
+            children: [
+              TonalAvatar(identityKey: person.identityKey, name: person.title, size: 28),
+              const SizedBox(width: 10),
+              Flexible(child: Text(n == 0 ? person.title : '${person.title} · $n email${n == 1 ? '' : 's'}', key: const ValueKey('person-list-title'), maxLines: 1, overflow: TextOverflow.ellipsis)),
+            ],
+          ),
+        ),
+      ];
+    }
     final shown = _filtersShown ?? (filter != PeopleFilter.all || sort != PeopleSort.newest);
     final scope = ref.watch(accountScopeProvider);
     final current = (ref.watch(accountsProvider).value ?? const []).where((a) => a.id == scope).firstOrNull;
@@ -650,6 +672,8 @@ class _PeopleListPaneState extends ConsumerState<PeopleListPane> {
                     ? const EmptyState(icon: Icons.rss_feed_rounded, title: 'Nothing in Feed', message: 'Receipts, deliveries, travel and other updates land here on their own.')
                     : const EmptyState(icon: Icons.volume_off_outlined, title: 'Nothing in Noise', message: 'Promotions, social notices and newsletters you never open are kept here, out of the way.');
               }
+              final person = ref.watch(personListProvider);
+              if (person != null && !ref.watch(searchActiveProvider)) return PersonEmailsView(pick: person);
               if (ref.watch(searchActiveProvider)) {
                 // People found by search can be picked like the full list, the
                 // quickest way to gather everyone to merge.

@@ -390,6 +390,13 @@ void main() {
           await tester.testTextInput.receiveAction(TextInputAction.search);
           await tester.pump(const Duration(milliseconds: 600));
         }));
+    testWidgets('pc: a person picked from the search bar', (tester) async => pc(tester, 'pc-search-person', Destination.focus, then: (_) async {
+          await tap(tester, find.byKey(const ValueKey('pc-search-field')));
+          await tester.enterText(find.byKey(const ValueKey('pc-search-field')), 'renee');
+          await tester.pump(const Duration(milliseconds: 600));
+          await tester.testTextInput.receiveAction(TextInputAction.search);
+          await tester.pump(const Duration(milliseconds: 600));
+        }));
     testWidgets('pc: Chats, light', (tester) async => pc(tester, 'pc-chats-light', Destination.chats, light: true, then: (_) => tap(tester, find.text('Renee Calloway'))));
     testWidgets('pc: Sent', (tester) async => pc(tester, 'pc-sent', Destination.focus, then: (_) => tap(tester, find.byKey(const ValueKey('side-sent')))));
     testWidgets('pc: Done', (tester) async => pc(tester, 'pc-done', Destination.focus, then: (_) => tap(tester, find.byKey(const ValueKey('side-done')))));

@@ -9,6 +9,7 @@ import '../../app/destinations.dart';
 import '../../app/layout.dart';
 import '../../app/mail_state.dart';
 import '../../app/people_state.dart';
+import '../../app/person_list.dart';
 import '../../app/search_state.dart';
 import '../../app/settings_navigation.dart';
 import '../../app/shortcuts.dart';
@@ -62,6 +63,8 @@ final phonePlaceProvider = Provider<PhonePlace>((ref) {
 
 /// Goes to a place from the side menu or the bottom bar.
 void goToPlace(WidgetRef ref, PhonePlace place) {
+  // Any place picked from the menu shows its usual list, not a person's.
+  ref.read(personListProvider.notifier).close();
   final page = ref.read(compactPageProvider.notifier);
   final dest = ref.read(destinationProvider.notifier);
   page.show(place == PhonePlace.done ? CompactPage.done : CompactPage.main);

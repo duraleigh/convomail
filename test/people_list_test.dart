@@ -1,4 +1,6 @@
 import 'package:convomail/app/people_state.dart';
+import 'package:convomail/app/person_list.dart';
+import 'package:convomail/app/search_state.dart';
 import 'package:convomail/mail/transport_factory.dart';
 import 'package:convomail/main.dart';
 import 'package:convomail/platform/credential_store.dart';
@@ -42,7 +44,7 @@ void main() {
   Future<void> seed() async {
     final account = await insertTestAccount(db);
     final inbox = await db.into(db.folders).insert(FoldersCompanion.insert(accountId: account.id, path: 'INBOX', name: 'INBOX', role: const Value('inbox')));
-    Future<void> msg(int uid, String from, String name, String subject, DateTime date, {bool seen = false, bool fromMe = false}) async {
+    Future<void> msg(int uid, String from, String name, String subject, DateTime date, {bool seen = false, bool fromMe = false, String? row}) async {
       final id = await db.into(db.messages).insert(MessagesCompanion.insert(
             accountId: account.id,
             folderId: inbox,
@@ -55,7 +57,7 @@ void main() {
             date: Value(date),
             isSeen: Value(seen),
           ));
-      await db.into(db.messageRowAssignments).insert(MessageRowAssignmentsCompanion.insert(messageId: id, rowKey: 'c:$from'));
+      await db.into(db.messageRowAssignments).insert(MessageRowAssignmentsCompanion.insert(messageId: id, rowKey: 'c:${row ?? from}'));
       await db.into(db.contacts).insert(ContactsCompanion.insert(key: from, displayName: Value(name)), mode: InsertMode.insertOrIgnore);
     }
 
@@ -147,12 +149,12 @@ void main() {
     expect(find.text('Tom Andersen'), findsOneWidget);
     // The search bar in the top row: Enter shows every result.
     await tester.tap(find.byKey(const ValueKey('pc-search-field')));
-    await tester.enterText(find.byKey(const ValueKey('pc-search-field')), 'tom');
+    await tester.enterText(find.byKey(const ValueKey('pc-search-field')), 'slides');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
-    // Search mode (M6): Tom appears as a People match and as the sender of
-    // his message hit; Sarah appears nowhere.
+    // Search mode (M6): a word that is nobody's name searches all mail. Tom
+    // is the sender of the one hit; Sarah appears nowhere.
     expect(find.text('Tom Andersen'), findsWidgets);
     expect(find.text('Sarah Chen'), findsNothing);
     await teardown(tester);
@@ -189,6 +191,86 @@ void main() {
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
   }
+
+  group('a person from the search bar', () {
+    Future<ProviderContainer> typed(WidgetTester tester, String words) async {
+      await pumpList(tester);
+      // One of my own replies is part of Sarah's conversation.
+      final account = (await db.select(db.accounts).get()).first;
+      final inbox = (await db.select(db.folders).get()).first;
+      final id = await db.into(db.messages).insert(MessagesCompanion.insert(accountId: account.id, folderId: inbox.id, uid: 9, subject: const Value('Re: Design review'), fromAddress: const Value('me@example.com'), fromName: const Value('Me'), fromContactKey: const Value('me'), isFromMe: const Value(true), date: Value(DateTime.now().subtract(const Duration(minutes: 90))), isSeen: const Value(true)));
+      await db.into(db.messageRowAssignments).insert(MessageRowAssignmentsCompanion.insert(messageId: id, rowKey: 'c:sarah@x.com'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('pc-search-field')));
+      await tester.enterText(find.byKey(const ValueKey('pc-search-field')), words);
+      await tester.pumpAndSettle();
+      return ProviderScope.containerOf(tester.element(find.byType(AppShell)));
+    }
+
+    Future<int> idOf(String subject) async => (await (db.select(db.messages)..where((m) => m.subject.equals(subject))).getSingle()).id;
+    Finder left(String subject) => find.descendant(of: find.byKey(const ValueKey('person-emails-c:sarah@x.com')), matching: find.text(subject));
+
+    testWidgets('typing a name only one person has, then Enter: every email with them in the left column, the newest open on the right', (tester) async {
+      final c = await typed(tester, 'sarah');
+      // Enter is shown beside the one person it will open.
+      expect(find.descendant(of: find.byKey(const ValueKey('search-suggest-c:sarah@x.com')), matching: find.text('Enter')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('search-all')), matching: find.text('Enter')), findsNothing);
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(c.read(searchActiveProvider), isFalse, reason: 'not the search results');
+      expect(find.text('Sarah Chen · 3 emails'), findsOneWidget);
+      for (final s in ['Figma access', 'Re: Design review', 'Design review']) {
+        expect(left(s), findsOneWidget, reason: 'her emails and my reply to her: $s');
+      }
+      expect(find.byKey(const ValueKey('person-email-3')), findsNothing, reason: "Tom's email is not hers");
+      expect(tester.getTopLeft(left('Figma access')).dy, lessThan(tester.getTopLeft(left('Design review')).dy), reason: 'newest first');
+      expect(c.read(selectedRowProvider), 'c:sarah@x.com');
+      expect(c.read(personListProvider)!.opened, await idOf('Figma access'), reason: 'the newest is open on the right');
+      // Picking an older one opens it instead.
+      await tester.tap(left('Design review'));
+      await tester.pumpAndSettle();
+      expect(c.read(personListProvider)!.opened, await idOf('Design review'));
+      expect(c.read(selectedRowProvider), 'c:sarah@x.com');
+      // The × puts the usual list back.
+      await tester.tap(find.byTooltip('Back to the list'));
+      await tester.pumpAndSettle();
+      expect(c.read(personListProvider), isNull);
+      expect(find.text('Tom Andersen'), findsWidgets);
+      await teardown(tester);
+    });
+
+    testWidgets('picking a person from the suggestions does the same', (tester) async {
+      final c = await typed(tester, 'x.com');
+      await tester.tap(find.byKey(const ValueKey('search-suggest-c:tom@x.com')));
+      await tester.pumpAndSettle();
+      expect(find.text('Tom Andersen · 1 email'), findsOneWidget);
+      expect(c.read(personListProvider)!.rowKey, 'c:tom@x.com');
+      expect(c.read(personListProvider)!.opened, await idOf('Slides'));
+      await teardown(tester);
+    });
+
+    testWidgets('Enter with words more than one person matches searches all mail, as before', (tester) async {
+      final c = await typed(tester, 'x.com');
+      expect(find.descendant(of: find.byKey(const ValueKey('search-all')), matching: find.text('Enter')), findsOneWidget);
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(c.read(personListProvider), isNull);
+      expect(c.read(searchActiveProvider), isTrue);
+      await teardown(tester);
+    });
+
+    testWidgets('going to another place from the menu puts the usual list back', (tester) async {
+      final c = await typed(tester, 'sarah');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(c.read(personListProvider), isNotNull);
+      await tester.tap(find.byKey(const ValueKey('side-chats')));
+      await tester.pumpAndSettle();
+      expect(c.read(personListProvider), isNull);
+      await teardown(tester);
+    });
+  });
 
   testWidgets('Ctrl-click picks rows; the bar moves them all to Noise for good; Undo puts them back', (tester) async {
     await pumpList(tester);
