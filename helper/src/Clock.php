@@ -11,7 +11,7 @@ namespace Precis;
  */
 final class Clock
 {
-    public function __construct(private readonly Store $store, private readonly Reader $reader, private readonly ?Readings $readings = null, private readonly ?Alerts $alerts = null, private readonly ?Trips $trips = null)
+    public function __construct(private readonly Store $store, private readonly Reader $reader, private readonly ?Readings $readings = null, private readonly ?Alerts $alerts = null, private readonly ?Trips $trips = null, private readonly ?PersonCheck $people = null)
     {
     }
 
@@ -64,6 +64,11 @@ final class Clock
             $tripsWaiting = $this->trips !== null && $this->trips->waiting() > 0;
             if ($left > 5) {
                 $out['read'] = $this->readings->work($tripsWaiting ? max(5.0, $left - 24) : $left - 4);
+            }
+            // A sender only Gmail's label keeps out of Chats gets its look.
+            $left = $seconds - (microtime(true) - $started);
+            if ($this->people !== null && $left > 14) {
+                $out['people'] = $this->people->work(min(10.0, $left - 12));
             }
             // Travel and bookings are read in full, attachments included.
             $left = $seconds - (microtime(true) - $started);

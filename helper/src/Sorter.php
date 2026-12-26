@@ -352,7 +352,7 @@ final class Sorter
                 }
                 return false;
             }
-            $d = $this->classifier()->classifySender($facts);
+            $d = $this->secondLook($skey, $this->classifier()->classifySender($facts), (string) $facts['address']);
             $new = $old ?? [];
             $new['cls'] = $d['bucket'];
             if (($old['src'] ?? '') !== 'override') {
@@ -371,6 +371,32 @@ final class Sorter
             $this->sortEmailsOf($skey, $d['bucket'], $new['cat'] ?? null);
             return ($old['cls'] ?? null) !== $d['bucket'];
         });
+    }
+
+    /**
+     * Gmail's label alone keeps this sender out of Chats: the assistant's
+     * look at its email decides (see [PersonCheck]). A sender not looked at
+     * yet is queued for a look, once that is switched on.
+     *
+     * @param array{bucket: string, category: ?string, reasons: list<string>, source: string} $d
+     * @return array{bucket: string, category: ?string, reasons: list<string>, source: string}
+     */
+    private function secondLook(string $skey, array $d, string $address): array
+    {
+        if (!PersonCheck::wanted($d, $address)) {
+            return $d;
+        }
+        $check = $this->store->item('personcheck', $skey);
+        if ($check === null) {
+            if ($this->store->get('personcheck.on', '0') === '1') {
+                $this->store->put('personcheck', $skey, ['state' => 'waiting', 'at' => $this->store->now()]);
+            }
+            return $d;
+        }
+        if (($check['person'] ?? null) === true && empty($check['held'])) {
+            return ['bucket' => 'people', 'category' => null, 'reasons' => [PersonCheck::REASON], 'source' => 'auto'];
+        }
+        return $d;
     }
 
     /** Decides every email the helper holds from a sender, given the sender's place and tag. */

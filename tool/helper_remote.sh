@@ -8,6 +8,7 @@
 #   tool/helper_remote.sh servercheck     prove the helper's storage on the live kind of database
 #   tool/helper_remote.sh counts          how the live helper is doing, in counts only
 #   tool/helper_remote.sh resort          sort again every sender it holds mail from (counts only)
+#   tool/helper_remote.sh personcheck MODE  the second look's first pass: queue, status, list, release [senders]
 #   tool/helper_remote.sh trial ARGS       the assistant's test week and its settings (counts only); see helper/tests/server_trial.php
 #   tool/helper_remote.sh trialrun N       read the test week with N workers at once, in the background
 #   tool/helper_remote.sh trialdone        whether the workers have finished, and remove the runner when they have
@@ -59,6 +60,11 @@ case "${1:-}" in
     # Sorts again every sender the live helper holds mail from; says how much changed, in counts.
     remote 'cat > ~/precis-helper/server_resort.php' < "$HERE/helper/tests/server_resort.php"
     remote 'php ~/precis-helper/server_resort.php; code=$?; rm -f ~/precis-helper/server_resort.php; exit $code'
+    ;;
+  personcheck)
+    shift
+    remote 'cat > ~/precis-helper/server_personcheck.php' < "$HERE/helper/tests/server_personcheck.php"
+    remote "php ~/precis-helper/server_personcheck.php $*; code=\$?; rm -f ~/precis-helper/server_personcheck.php; exit \$code"
     ;;
   trial)
     shift
