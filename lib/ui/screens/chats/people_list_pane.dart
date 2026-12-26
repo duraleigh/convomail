@@ -30,6 +30,7 @@ import '../../widgets/app_icon.dart';
 import '../../widgets/category_color.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/grouped_list.dart';
+import '../../widgets/pull_to_check.dart';
 import '../../widgets/tonal_avatar.dart';
 import 'edit_sender_dialog.dart';
 import 'later_dialogs.dart';
@@ -659,12 +660,12 @@ class _PeopleListPaneState extends ConsumerState<PeopleListPane> {
                   onCheck: (row) => ref.read(multiSelectProvider.notifier).toggle(row.rowKey),
                 );
               }
-              if (list.isEmpty) return _empty(filter);
+              if (list.isEmpty) return PullToCheck(fill: true, child: _empty(filter));
               if (ref.read(autoOpenFirstProvider) && selected == null && !_autoOpened) {
                 _autoOpened = true;
                 WidgetsBinding.instance.addPostFrameCallback((_) => ref.read(selectedRowProvider.notifier).select(list.first.rowKey));
               }
-              return Focus(
+              return PullToCheck(child: Focus(
                 focusNode: _listFocus,
                 onKeyEvent: (node, event) {
                   if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
@@ -759,7 +760,7 @@ class _PeopleListPaneState extends ConsumerState<PeopleListPane> {
                     );
                   },
                 ),
-              );
+              ));
             },
           ),
         ),

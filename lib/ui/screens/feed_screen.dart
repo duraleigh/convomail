@@ -7,6 +7,7 @@ import '../../app/timely_state.dart';
 import '../../domain/classifier.dart' show FeedsCategories;
 import '../../store/mail_queries.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/pull_to_check.dart';
 import 'mail/mail_widgets.dart';
 
 /// The tags in use among [items], the built-in ones first in their usual
@@ -88,8 +89,8 @@ class FeedScreen extends ConsumerWidget {
             child: loading
                 ? const SizedBox.shrink()
                 : entries.isEmpty
-                    ? const EmptyState(key: ValueKey('feed-empty'), icon: Icons.rss_feed_rounded, title: 'Nothing in Feed', message: 'Receipts, deliveries, trips, codes and notices worth knowing show here.')
-                    : ListView.builder(key: const PageStorageKey('feed-list'), padding: const EdgeInsets.only(bottom: 96), itemCount: entries.length, itemBuilder: (_, i) => entries[i]),
+                    ? const PullToCheck(fill: true, child: EmptyState(key: ValueKey('feed-empty'), icon: Icons.rss_feed_rounded, title: 'Nothing in Feed', message: 'Receipts, deliveries, trips, codes and notices worth knowing show here.'))
+                    : PullToCheck(child: ListView.builder(key: const PageStorageKey('feed-list'), padding: const EdgeInsets.only(bottom: 96), itemCount: entries.length, itemBuilder: (_, i) => entries[i])),
           ),
         ],
       ),

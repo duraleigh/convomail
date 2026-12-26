@@ -8,6 +8,7 @@ import '../../store/done_queries.dart';
 import '../../store/mail_queries.dart';
 import '../theme/phone_theme.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/pull_to_check.dart';
 import 'chats/later_dialogs.dart' show describeSnooze;
 import 'mail/mail_widgets.dart';
 
@@ -160,8 +161,8 @@ class FocusScreen extends ConsumerWidget {
           ),
           Expanded(
             child: entries.isEmpty
-                ? const EmptyState(key: ValueKey('focus-clear'), icon: Icons.check_circle_outline_rounded, title: 'All clear', message: 'The assistant has read your mail and found nothing that needs you.')
-                : ListView(key: const PageStorageKey('focus-list'), padding: const EdgeInsets.only(bottom: 96), children: entries),
+                ? const PullToCheck(fill: true, child: EmptyState(key: ValueKey('focus-clear'), icon: Icons.check_circle_outline_rounded, title: 'All clear', message: 'The assistant has read your mail and found nothing that needs you.'))
+                : PullToCheck(child: ListView(key: const PageStorageKey('focus-list'), padding: const EdgeInsets.only(bottom: 96), children: entries)),
           ),
         ],
       ),

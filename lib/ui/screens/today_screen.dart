@@ -23,13 +23,13 @@ import '../../store/helper_queries.dart';
 import '../../store/mail_queries.dart';
 import '../../store/planner_queries.dart';
 import '../../sync/calendar_sync.dart';
-import '../../sync/sync_controller.dart';
 import '../../sync/waiting_sends.dart';
 import '../phone/phone_parts.dart';
 import '../theme/phone_theme.dart';
 import '../theme/tokens.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/item_menu.dart';
+import '../widgets/pull_to_check.dart';
 import '../widgets/reading_line.dart';
 import '../widgets/tonal_avatar.dart';
 import 'chats/later_dialogs.dart';
@@ -234,7 +234,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
             Positioned.fill(
               child: NotificationListener<ScrollNotification>(
                 onNotification: phone ? _onScroll : null,
-                child: SingleChildScrollView(
+                child: PullToCheck(child: SingleChildScrollView(
                 key: const PageStorageKey('today-scroll'),
                 // On a phone the last card clears the write button.
                 padding: pc ? const EdgeInsets.fromLTRB(6, 6, 16, 24) : gmail ? const EdgeInsets.only(bottom: 96) : (phone ? const EdgeInsets.fromLTRB(18, 12, 18, 88) : const EdgeInsets.fromLTRB(24, 14, 16, 24)),
@@ -336,7 +336,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                     if (quiet) const _QuietDay(),
                   ],
                 ),
-              ),
+              )),
               ),
             ),
             // An email opened from a line slides in over the page from the
@@ -556,20 +556,8 @@ class _UpToDateState extends ConsumerState<UpToDate> {
   Future<void> _check() async {
     if (_busy) return;
     setState(() => _busy = true);
-    final helper = ref.read(helperProvider.notifier);
-    final mail = ref.read(syncControllerProvider);
-    final calendar = ref.read(calendarSyncProvider);
     try {
-      // New mail and the calendar first, then the helper, so what it says
-      // about the mail that just came in arrives in the same round.
-      await Future.wait<void>([
-        mail.checkNow(),
-        calendar.syncNow().then<void>((_) {}).catchError((Object _) {}),
-        helper.syncNow().catchError((Object _) {}),
-      ]);
-      await helper.syncNow();
-    } catch (_) {
-      // What went wrong shows where it always does (the pill turns red).
+      await checkEverythingNow(ref);
     } finally {
       if (mounted) setState(() => _busy = false);
     }

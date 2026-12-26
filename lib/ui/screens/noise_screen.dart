@@ -12,6 +12,7 @@ import '../theme/tokens.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/category_color.dart';
 import '../widgets/empty_state.dart';
+import '../widgets/pull_to_check.dart';
 import '../widgets/reading_line.dart';
 import '../widgets/tonal_avatar.dart';
 import 'chats/people_list_pane.dart' show relativeTime;
@@ -135,8 +136,8 @@ class NoiseScreen extends ConsumerWidget {
             child: loading
                 ? const SizedBox.shrink()
                 : groups.isEmpty
-                    ? const EmptyState(key: ValueKey('noise-empty'), icon: Icons.volume_off_outlined, title: 'Nothing in Noise', message: 'Promotions, social notices and other mail that never needed you is kept here, silently.')
-                    : ListView.builder(
+                    ? const PullToCheck(fill: true, child: EmptyState(key: ValueKey('noise-empty'), icon: Icons.volume_off_outlined, title: 'Nothing in Noise', message: 'Promotions, social notices and other mail that never needed you is kept here, silently.'))
+                    : PullToCheck(child: ListView.builder(
                         key: const PageStorageKey('noise-list'),
                         padding: const EdgeInsets.only(top: 6, bottom: 8),
                         itemCount: groups.length,
@@ -227,7 +228,7 @@ class NoiseScreen extends ConsumerWidget {
                             ),
                           );
                         },
-                      ),
+                      )),
           ),
           if (items.isNotEmpty)
             Padding(
