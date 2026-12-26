@@ -236,6 +236,9 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                 onNotification: phone ? _onScroll : null,
                 child: PullToCheck(child: SingleChildScrollView(
                 key: const PageStorageKey('today-scroll'),
+                // Can be dragged even when everything fits on the screen,
+                // so pulling down to check works on a short page too.
+                physics: const AlwaysScrollableScrollPhysics(),
                 // On a phone the last card clears the write button.
                 padding: pc ? const EdgeInsets.fromLTRB(6, 6, 16, 24) : gmail ? const EdgeInsets.only(bottom: 96) : (phone ? const EdgeInsets.fromLTRB(18, 12, 18, 88) : const EdgeInsets.fromLTRB(24, 14, 16, 24)),
                 child: Column(

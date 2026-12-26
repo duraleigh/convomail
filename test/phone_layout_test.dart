@@ -15,10 +15,13 @@ import 'package:convomail/store/settings_store.dart';
 import 'package:convomail/sync/sync_engine.dart';
 import 'package:convomail/ui/screens/chats/compose/compose_editor.dart';
 import 'package:convomail/ui/screens/chats/html_body_view.dart';
+import 'package:convomail/ui/widgets/pull_to_check.dart';
 import 'package:drift/drift.dart' show Value;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_helper.dart';
@@ -45,8 +48,9 @@ void main() {
   Future<void> says(String kind, String messageId, Map<String, Object?> data) => db.applyingFromHelper(() => db.applyHelperItem(kind, messageId, data, deleted: false));
   Future<Message> message(String messageId) async => (await (db.select(db.messages)..where((m) => m.messageId.equals(messageId))).get()).first;
 
-  ProviderContainer scope(Destination opensOn, {bool phone = true}) => ProviderContainer(
+  ProviderContainer scope(Destination opensOn, {bool phone = true, List<Override> more = const []}) => ProviderContainer(
         overrides: [
+          ...more,
           settingsStoreProvider.overrideWith((ref) => settings),
           databaseProvider.overrideWith((ref) => db),
           credentialStoreProvider.overrideWith((ref) => InMemoryCredentialStore()),
@@ -61,11 +65,11 @@ void main() {
 
   /// Shows the app at a phone's size. With [joined], the device has joined
   /// the stand-in helper first, as a phone does when it is set up.
-  Future<ProviderContainer> pump(WidgetTester tester, Destination opensOn, {Size size = const Size(412, 915), bool phone = true, bool joined = false}) async {
+  Future<ProviderContainer> pump(WidgetTester tester, Destination opensOn, {Size size = const Size(412, 915), bool phone = true, bool joined = false, List<Override> more = const []}) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final c = scope(opensOn, phone: phone);
+    final c = scope(opensOn, phone: phone, more: more);
     addTearDown(c.dispose);
     if (joined) {
       await tester.runAsync(() async {
@@ -199,6 +203,36 @@ void main() {
     expect(tester.getSize(find.byKey(const ValueKey('compact-compose'))).width, greaterThan(48));
     expect(tester.takeException(), isNull);
     await teardown(tester);
+  });
+
+  testWidgets('pull to refresh on the Android app: the Précis page, even when all of it fits on the screen, and every list', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
+      var checks = 0;
+      final c = await pump(tester, Destination.today, more: [
+        checkEverythingNowProvider.overrideWithValue(() async {
+          checks++;
+        }),
+      ]);
+      final page = find.byKey(const PageStorageKey('today-scroll'));
+      final pos = tester.state<ScrollableState>(find.descendant(of: page, matching: find.byType(Scrollable)).first).position;
+      expect(pos.maxScrollExtent, 0, reason: 'this Précis page fits on the screen, as his did');
+      await tester.fling(find.byKey(const ValueKey('today-greeting')), const Offset(0, 400), 1000);
+      await tester.pumpAndSettle();
+      expect(checks, 1, reason: 'a short Précis page can be pulled');
+      var n = 1;
+      for (final d in [Destination.focus, Destination.chats, Destination.feed, Destination.noise]) {
+        c.read(destinationProvider.notifier).select(d);
+        await tester.pumpAndSettle();
+        await tester.fling(find.byType(RefreshIndicator).first, const Offset(0, 400), 1000);
+        await tester.pumpAndSettle();
+        expect(checks, ++n, reason: '$d can be pulled');
+      }
+      expect(tester.takeException(), isNull);
+      await teardown(tester);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   testWidgets('Focus: the list fills the phone; an email opened fills it instead, and Back returns to the list', (tester) async {
