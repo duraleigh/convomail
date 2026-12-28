@@ -97,7 +97,7 @@ class ClassificationService {
     final decision = (facts.override == null ? await db.helperSender(key) : null) ?? classifier.classifySender(facts);
     await db.writeSenderDecision(key, decision, keepSource: before.classificationSource == 'override');
     final senderDefault = (await (db.select(db.contacts)..where((c) => c.key.equals(key))).getSingle()).feedsCategory;
-    await _classifyMessagesOf(key, decision.bucket, classifier, senderDefault: senderDefault);
+    await _classifyMessagesOf(key, decision.bucket, classifier, senderDefault: senderDefault, moved: facts.override != null);
     final bucketChanged = before.classification != decision.bucket.name;
     if (log && (bucketChanged || before.classReasons.isEmpty)) {
       await db.logClassification(contactKey: key, decision: decision.bucket, category: decision.category, reasons: decision.reasons, source: decision.source);
@@ -105,13 +105,15 @@ class ClassificationService {
     return bucketChanged;
   }
 
-  Future<void> _classifyMessagesOf(String key, Bucket senderBucket, Classifier classifier, {String? senderDefault}) async {
+  Future<void> _classifyMessagesOf(String key, Bucket senderBucket, Classifier classifier, {String? senderDefault, bool moved = false}) async {
     for (final m in await db.messagesFromSender(key)) {
-      await _classifyMessage(m, senderBucket, classifier, senderDefault: senderDefault);
+      await _classifyMessage(m, senderBucket, classifier, senderDefault: senderDefault, moved: moved);
     }
   }
 
-  Future<void> _classifyMessage(Message m, Bucket senderBucket, Classifier classifier, {String? senderDefault}) async {
+  /// [moved]: the user moved the sender. Then every email from it stays
+  /// where they put it, even one that greets them by name or answers theirs.
+  Future<void> _classifyMessage(Message m, Bucket senderBucket, Classifier classifier, {String? senderDefault, bool moved = false}) async {
     final facts = MessageFacts(
       from: m.fromAddress,
       fromName: m.fromName,
@@ -123,7 +125,7 @@ class ClassificationService {
       hasTimelyItem: m.hasTimelyItem,
     );
     var bucket = m.isFromMe ? Bucket.people : senderBucket;
-    if (bucket == Bucket.feeds && classifier.isPersonalException(facts)) bucket = Bucket.people;
+    if (bucket == Bucket.feeds && !moved && classifier.isPersonalException(facts)) bucket = Bucket.people;
     String? category;
     if (bucket == Bucket.feeds) {
       final inferred = classifier.messageCategory(facts, senderDefault: senderDefault);
@@ -151,7 +153,7 @@ class ClassificationService {
     if (m == null || m.isFromMe) return;
     final c = await (db.select(db.contacts)..where((x) => x.key.equals(m.fromContactKey))).getSingleOrNull();
     if (c == null || c.classification != 'feeds') return;
-    await _classifyMessage(m, Bucket.feeds, await _classifier(), senderDefault: c.feedsCategory);
+    await _classifyMessage(m, Bucket.feeds, await _classifier(), senderDefault: c.feedsCategory, moved: c.classificationSource == 'override');
     await db.refreshDirtyRows();
   }
 
@@ -165,7 +167,7 @@ class ClassificationService {
     for (final m in replies) {
       final c = await (db.select(db.contacts)..where((x) => x.key.equals(m.fromContactKey))).getSingleOrNull();
       if (c == null) continue;
-      await _classifyMessage(m, c.classification == 'feeds' ? Bucket.feeds : Bucket.people, classifier, senderDefault: c.feedsCategory);
+      await _classifyMessage(m, c.classification == 'feeds' ? Bucket.feeds : Bucket.people, classifier, senderDefault: c.feedsCategory, moved: c.classificationSource == 'override');
     }
     await db.refreshDirtyRows();
   }
@@ -184,6 +186,13 @@ class ClassificationService {
   // ---- user actions ------------------------------------------------------------
 
   /// Permanent manual move (spec 4.11). `null` clears the override.
+  /// The place the user moved [contactKey] to, or null when the app decides.
+  Future<Bucket?> senderMove(String contactKey) async {
+    final c = await (db.select(db.contacts)..where((x) => x.key.equals(contactKey))).getSingleOrNull();
+    if (c == null || c.classificationSource != 'override') return null;
+    return c.classification == 'feeds' ? Bucket.feeds : Bucket.people;
+  }
+
   Future<void> moveSender(String contactKey, Bucket? bucket) async {
     await db.setSenderOverride(contactKey, bucket);
     await classifySenders([contactKey], log: false);

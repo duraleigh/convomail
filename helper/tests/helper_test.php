@@ -312,6 +312,20 @@ return [
         same('feeds', $w->sort($b)['cls']);
     },
 
+    'a sender the owner moved out of Chats keeps every email out, "Hi Clay" and replies too' => function (): void {
+        $w = new World();
+        $w->sorter->addMyIds(['<old-2@example.com>']);
+        $a = $w->arrive(['From' => 'Billing <billing@vendor.com>', 'To' => 'me@example.com', 'Subject' => 'About your account'], snippet: 'Hi Clay, I wanted to follow up');
+        $r = $w->arrive(['From' => 'Billing <billing@vendor.com>', 'To' => 'me@example.com', 'Subject' => 'Re: Question', 'In-Reply-To' => '<old-2@example.com>']);
+        same(['feeds', 'people', 'people'], [$w->sender('billing@vendor.com')['cls'], $w->sort($a)['cls'], $w->sort($r)['cls']]);
+        $row = $w->sender('billing@vendor.com');
+        $w->sync->push(1, [['kind' => 'sender', 'k' => 'billing@vendor.com', 'data' => ['cls' => 'feeds', 'src' => 'override'] + $row]]);
+        same(['feeds', 'override'], [$w->sender('billing@vendor.com')['cls'], $w->sender('billing@vendor.com')['src']]);
+        same(['feeds', 'feeds'], [$w->sort($a)['cls'], $w->sort($r)['cls']]);
+        $c = $w->arrive(['From' => 'Billing <billing@vendor.com>', 'To' => 'me@example.com', 'Subject' => 'One more'], snippet: 'Hi Clay, one more thing');
+        same('feeds', $w->sort($c)['cls']);
+    },
+
     'Gmail\'s own filing decides a sender with no other signs' => function (): void {
         $w = new World();
         for ($i = 0; $i < 3; $i++) {

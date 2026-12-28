@@ -287,6 +287,24 @@ void main() {
       expect(shop.onFeedsTab, isFalse, reason: 'no category pill on People');
     });
 
+    test('moving a sender out of Chats yourself takes a reply to you out too', () async {
+      await sync();
+      final service = ClassificationService(db);
+      expect((await contact('noreply@shop.com')).classification, 'feeds');
+      expect((await db.peopleRows()).map((r) => r.rowKey), contains('c:noreply@shop.com'), reason: 'the reply to you shows in Chats');
+      await service.moveSender('noreply@shop.com', Bucket.feeds);
+      await db.refreshDirtyRows();
+      expect((await contact('noreply@shop.com')).classificationSource, 'override');
+      final shop = await (db.select(db.messages)..where((m) => m.fromContactKey.equals('noreply@shop.com'))).get();
+      expect(shop.map((m) => m.classification).toSet(), {'feeds'});
+      expect((await db.peopleRows()).map((r) => r.rowKey), isNot(contains('c:noreply@shop.com')));
+      expect(await service.senderMove('noreply@shop.com'), Bucket.feeds);
+      await service.moveSender('noreply@shop.com', null);
+      await db.refreshDirtyRows();
+      expect(await service.senderMove('noreply@shop.com'), isNull);
+      expect((await db.peopleRows()).map((r) => r.rowKey), contains('c:noreply@shop.com'), reason: 'undone, the reply is back');
+    });
+
     test('Gmail Updates mail gets a category of its own, not Newsletter for having bulk headers', () async {
       final inbox = imap.folder('INBOX');
       for (var i = 0; i < 2; i++) {

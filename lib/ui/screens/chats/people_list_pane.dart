@@ -202,17 +202,19 @@ class _PeopleListPaneState extends ConsumerState<PeopleListPane> {
     final service = ref.read(classificationServiceProvider);
     final db = ref.read(databaseProvider);
     final messenger = ScaffoldMessenger.of(context);
-    // (sender, was not a person before, the pile chosen before)
-    final moved = <(String, bool, FeedsPile?)>[];
+    // (sender, the user's own move before, the pile chosen before)
+    final moved = <(String, Bucket?, FeedsPile?)>[];
     String? name;
     for (final r in rows) {
       if (r.ref case ContactRow(:final contactKey) when contactKey != 'me') {
-        moved.add((contactKey, r.isFeeds, r.chosenPile));
+        moved.add((contactKey, await service.senderMove(contactKey), r.chosenPile));
         name ??= r.title;
         if (target == InboxMode.people) {
           await service.moveSender(contactKey, Bucket.people);
         } else {
-          if (!r.isFeeds) await service.moveSender(contactKey, Bucket.feeds);
+          // Always the user's own move, even for a sender already out of
+          // Chats: then every email from it stays where they put it.
+          await service.moveSender(contactKey, Bucket.feeds);
           await db.setSenderPile(contactKey, target == InboxMode.noise ? FeedsPile.noise : FeedsPile.feed);
         }
       }
@@ -225,8 +227,8 @@ class _PeopleListPaneState extends ConsumerState<PeopleListPane> {
       behavior: SnackBarBehavior.floating,
       width: 480,
       action: SnackBarAction(label: 'Undo', onPressed: () async {
-        for (final (key, wasFeeds, pile) in moved) {
-          if (wasFeeds != target.isFeeds) await service.moveSender(key, null);
+        for (final (key, before, pile) in moved) {
+          await service.moveSender(key, before);
           await db.setSenderPile(key, pile);
         }
       }),

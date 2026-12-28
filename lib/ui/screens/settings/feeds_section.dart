@@ -133,7 +133,7 @@ class FeedsDetail extends ConsumerWidget {
                           if (v == 'Chats') {
                             await service.moveSender(c.key, Bucket.people);
                           } else {
-                            if (c.classification != 'feeds') await service.moveSender(c.key, Bucket.feeds);
+                            await service.moveSender(c.key, Bucket.feeds);
                             await db.setSenderPile(c.key, v == 'Noise' ? FeedsPile.noise : FeedsPile.feed);
                           }
                         },

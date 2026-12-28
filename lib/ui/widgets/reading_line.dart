@@ -157,11 +157,14 @@ Future<void> moveSenderOf(BuildContext context, WidgetRef ref, MailItem item, {F
   final db = ref.read(databaseProvider);
   final service = ref.read(classificationServiceProvider);
   final before = item.senderChosen;
+  final moveBefore = await service.senderMove(item.senderKey);
   if (notPerson) {
     await service.moveSender(item.senderKey, Bucket.feeds);
   } else if (pile == null) {
     await service.moveSender(item.senderKey, Bucket.people);
   } else {
+    // The user's own move: every email from the sender stays out of Chats.
+    await service.moveSender(item.senderKey, Bucket.feeds);
     await db.setSenderPile(item.senderKey, pile);
   }
   final where = notPerson ? 'Feed or Noise' : (pile == null ? 'Chats' : (pile == FeedsPile.feed ? 'Feed' : 'Noise'));
@@ -173,11 +176,8 @@ Future<void> moveSenderOf(BuildContext context, WidgetRef ref, MailItem item, {F
     action: SnackBarAction(
       label: 'Undo',
       onPressed: () async {
-        if (pile == null || notPerson) {
-          await service.moveSender(item.senderKey, null);
-        } else {
-          await db.setSenderPile(item.senderKey, before);
-        }
+        await service.moveSender(item.senderKey, moveBefore);
+        if (pile != null && !notPerson) await db.setSenderPile(item.senderKey, before);
       },
     ),
   ));

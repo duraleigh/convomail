@@ -406,6 +406,9 @@ final class Sorter
         $classifier = $this->classifier();
         $sender = $this->store->item('sender', $skey);
         $chosen = isset($sender['pile']) ? (string) $sender['pile'] : null;
+        // The owner moved this sender: every email from it stays where they
+        // put it, even one that greets them by name or answers their own.
+        $moved = ($sender['src'] ?? '') === 'override';
         $usual = null;
         foreach ($db->all('SELECT e.id, e.message_id, e.in_reply_to, e.from_addr, e.from_name, e.subject, e.snippet, e.signals, e.provider_category, e.is_from_me, e.cls, e.cat, e.pile, r.place AS said FROM {emails} e LEFT JOIN {readings} r ON r.email_id = e.id WHERE e.from_key = ?', [$skey]) as $e) {
             $mine = (int) $e['is_from_me'] === 1;
@@ -420,7 +423,7 @@ final class Sorter
                 'hasTimelyItem' => false,
             ];
             $bucket = $mine ? 'people' : $senderBucket;
-            if ($bucket === 'feeds' && $classifier->isPersonalException($m)) {
+            if ($bucket === 'feeds' && !$moved && $classifier->isPersonalException($m)) {
                 $bucket = 'people';
             }
             $existing = $e['cat'] === null ? null : (string) $e['cat'];
