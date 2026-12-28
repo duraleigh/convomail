@@ -197,6 +197,46 @@ class HelperClient {
   /// made outside the app's own notes, such as from an alert).
   Future<void> push(List<Map<String, Object?>> items, {bool echo = false}) => _call('POST', '/api/push', body: {'items': items, if (echo) 'echo': true});
 
+  /// Hands the helper a finished email to send at [at] (or puts a changed
+  /// one in place of [id]). Returns its id.
+  Future<String> later({String? id, required DateTime at, required String raw, required String from, required List<String> rcpts, required Map<String, Object?> draft, required Map<String, Object?> view}) async {
+    final r = await _call('POST', '/api/later', body: {
+      'id': ?id,
+      'at': at.millisecondsSinceEpoch ~/ 1000,
+      'raw': raw,
+      'from': from,
+      'rcpts': rcpts,
+      'draft': draft,
+      'view': view,
+    });
+    final got = r['id'];
+    if (got is! String || got.isEmpty) throw const HelperException('The helper did not keep the email.');
+    return got;
+  }
+
+  /// A new time for an email set for later. False when it is no longer waiting.
+  Future<bool> laterTime(String id, DateTime at) async => (await _call('POST', '/api/later/time', body: {'id': id, 'at': at.millisecondsSinceEpoch ~/ 1000}))['ok'] == true;
+
+  /// What was kept to open an email set for later again, and the email
+  /// itself (base64); null when it is no longer there. With [cancel] it
+  /// is taken off as well.
+  Future<({Map<String, Object?> draft, String raw, DateTime at})?> laterGet(String id, {bool cancel = false}) async {
+    final r = cancel ? await _call('POST', '/api/later/cancel', body: {'id': id}) : await _call('GET', '/api/later/get', query: {'id': id});
+    if (r['gone'] == true) return null;
+    final d = r['draft'];
+    return (
+      draft: d is Map ? d.cast<String, Object?>() : const <String, Object?>{},
+      raw: '${r['raw'] ?? ''}',
+      at: DateTime.fromMillisecondsSinceEpoch(((r['at'] as num?)?.toInt() ?? 0) * 1000),
+    );
+  }
+
+  /// Sends an email set for later now. Returns null when it went, or why not.
+  Future<String?> laterNow(String id) async {
+    final r = await _call('POST', '/api/later/now', body: {'id': id});
+    return r['ok'] == true ? null : '${r['error'] ?? 'It could not be sent.'}';
+  }
+
   Future<void> seed(List<Map<String, Object?>> senders, {required int at, List<String> myIds = const []}) => _call('POST', '/api/seed', body: {'senders': senders, 'at': at, 'myIds': myIds});
 
   Future<Map<String, Object?>> status() => _call('GET', '/api/status');

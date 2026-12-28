@@ -11,7 +11,7 @@ namespace Precis;
  */
 final class Clock
 {
-    public function __construct(private readonly Store $store, private readonly Reader $reader, private readonly ?Readings $readings = null, private readonly ?Alerts $alerts = null, private readonly ?Trips $trips = null, private readonly ?PersonCheck $people = null)
+    public function __construct(private readonly Store $store, private readonly Reader $reader, private readonly ?Readings $readings = null, private readonly ?Alerts $alerts = null, private readonly ?Trips $trips = null, private readonly ?PersonCheck $people = null, private readonly ?Later $later = null)
     {
     }
 
@@ -52,6 +52,10 @@ final class Clock
         }
         $out['reminders'] = $this->fireReminders();
         $out['back'] = $this->bringBack();
+        // Emails set to go out later go first, so they are on time.
+        if ($this->later !== null) {
+            $out['later'] = $this->later->work();
+        }
         $this->store->set('clock.last_run', (string) $this->store->now());
         // The assistant reads what is waiting with the time that is left.
         // The next tick is a minute away, so this one stops well before it.

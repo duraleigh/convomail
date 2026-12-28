@@ -44,6 +44,12 @@ final class FakeGoogle implements \Precis\Http
 
     /** @var list<string> every address called, for checks that count calls */
     public array $calls = [];
+
+    /** @var list<array{path: string, meta: array<string, mixed>, raw: string}> whole emails handed to Gmail (sent, or filed in Sent) */
+    public array $uploads = [];
+
+    /** When set, Gmail refuses to send with this status. */
+    public ?int $refuseSend = null;
     private int $next = 1;
 
     public function __construct(private readonly Clock $clock)
@@ -116,6 +122,20 @@ final class FakeGoogle implements \Precis\Http
         $path = (string) parse_url($url, PHP_URL_PATH);
         parse_str((string) parse_url($url, PHP_URL_QUERY), $q);
         $json = static fn (array $d, int $s = 200): array => ['status' => $s, 'body' => (string) json_encode($d)];
+        if (str_contains($url, '/upload/gmail/v1/users/me/')) {
+            // A whole email as one upload: what goes with it, then the email.
+            check(str_contains($url, 'uploadType=multipart'), 'an upload says how it is sent');
+            check(preg_match('~boundary=(\S+)~', $headers['Content-Type'] ?? '', $b) === 1, 'an upload names its boundary');
+            $parts = explode('--' . $b[1], (string) $body);
+            $meta = json_decode(trim(explode("\r\n\r\n", $parts[1], 2)[1]), true);
+            $raw = substr(explode("\r\n\r\n", $parts[2], 2)[1], 0, -2);
+            $path = substr($path, strlen('/upload/gmail/v1/users/me/'));
+            if ($path === 'messages/send' && $this->refuseSend !== null) {
+                return $json(['error' => ['message' => 'Sending refused']], $this->refuseSend);
+            }
+            $this->uploads[] = ['path' => $path, 'meta' => is_array($meta) ? $meta : [], 'raw' => $raw];
+            return $json(['id' => 'up' . count($this->uploads), 'threadId' => (string) (($meta['threadId'] ?? '') ?: 'new')]);
+        }
         if (str_contains($url, 'fcm.googleapis.com/v1/projects/')) {
             if (!str_starts_with($headers['Authorization'] ?? '', 'Bearer fcm-')) {
                 return $json(['error' => ['status' => 'UNAUTHENTICATED']], 401);

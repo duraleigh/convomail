@@ -742,6 +742,17 @@ extension HelperQueries on AppDatabase {
           laterUntil: data.containsKey('later') ? Value(_time(data['later'])) : const Value.absent(),
         ));
         return const {};
+      case 'later':
+        // An email set to go out later, from any device: who to, the
+        // subject, when, and whether it could not be sent.
+        final all = decodeLater(await getSetting(kLaterSetting));
+        if (deleted) {
+          all.remove(k);
+        } else {
+          all[k] = data;
+        }
+        await putSetting(kLaterSetting, jsonEncode(all));
+        return const {};
       case 'day':
         // The one sentence at the top of Today, with when it was written.
         await putSetting(kDaySentence, deleted ? '' : jsonEncode({'text': data['text'], 'at': data['at'], 'after': data['after']}));
@@ -751,5 +762,19 @@ extension HelperQueries on AppDatabase {
         // address book) need nothing done here.
         return const {};
     }
+  }
+}
+
+/// The setting that holds the emails set to go out later, as the helper
+/// last said: id to what every device shows of it.
+const kLaterSetting = 'send.later';
+
+Map<String, Object?> decodeLater(String? json) {
+  if (json == null || json.isEmpty) return {};
+  try {
+    final v = jsonDecode(json);
+    return v is Map ? v.cast<String, Object?>() : {};
+  } catch (_) {
+    return {};
   }
 }

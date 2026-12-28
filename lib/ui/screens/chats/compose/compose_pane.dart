@@ -10,6 +10,10 @@ import 'compose_form.dart';
 
 final latestNewDraftProvider = StreamProvider<Draft?>((ref) => ref.watch(databaseProvider).watchLatestNewDraft());
 
+/// The draft a new-message window opens: the one it names (an email taken
+/// back off the schedule), or the newest new-message draft.
+final composeDraftProvider = StreamProvider.family<Draft?, int?>((ref, id) => id == null ? ref.watch(databaseProvider).watchLatestNewDraft() : ref.watch(databaseProvider).watchDraft(id));
+
 /// New-message composer that replaces the right pane in place (spec 5.3).
 /// Resumes the most recent unsent new-message draft when there is one.
 class ComposePane extends ConsumerWidget {
@@ -20,7 +24,7 @@ class ComposePane extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final draft = ref.watch(latestNewDraftProvider);
+    final draft = ref.watch(composeDraftProvider(request.draftId));
 
     return Padding(
       // Runs to the window's own edges: no inset border of its own.

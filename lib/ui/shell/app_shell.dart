@@ -20,6 +20,7 @@ import '../../store/mail_queries.dart';
 import '../../sync/notification_center.dart';
 import '../../sync/pc_alerts.dart';
 import '../../sync/schedule_service.dart';
+import '../../sync/send_later.dart';
 import '../../sync/waiting_sends.dart';
 import '../screens/attachments_screen.dart';
 import '../screens/chats_screen.dart';
@@ -111,6 +112,22 @@ class _AppShellState extends ConsumerState<AppShell> {
         behavior: SnackBarBehavior.floating,
       ));
     });
+    // An email set for later that could not be sent: say so on this device
+    // too (a phone is also told by an alert).
+    ref.listen<AsyncValue<List<ScheduledEmail>>>(scheduledEmailsProvider, (prev, next) {
+      final before = prev?.value;
+      final now = next.value;
+      if (before == null || now == null) return;
+      final failedBefore = {for (final e in before) if (e.failed) e.id};
+      for (final e in now.where((e) => e.failed && !failedBefore.contains(e.id))) {
+        ref.read(appNoticesProvider.notifier).add(AppNotice(
+              id: 'later-${e.id}',
+              title: 'Couldn’t send your email',
+              body: '“${e.subject.isEmpty ? '(no subject)' : e.subject}” to ${e.to} was not sent. ${e.error} It is in Scheduled.',
+              at: DateTime.now(),
+            ));
+      }
+    });
     // The icon's number follows Focus.
     ref.listen(focusMailProvider, (_, _) => unawaited(_updateBadge()));
     ref.listen(readingsShownProvider, (_, _) => unawaited(_updateBadge()));
@@ -120,6 +137,9 @@ class _AppShellState extends ConsumerState<AppShell> {
       if (next.page == 'today') {
         // "Good To Know", a delivery, travel: the Précis page.
         ref.read(destinationProvider.notifier).select(Destination.today);
+      } else if (next.page == 'scheduled') {
+        // An email set for later that could not be sent.
+        goToPlace(ref, PhonePlace.scheduled);
       } else if (next.mid != null && next.mid!.isNotEmpty) {
         // An email that needs you: that email itself.
         unawaited(ref.read(phoneAlertsProvider).open(next.mid!));

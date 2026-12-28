@@ -8,6 +8,20 @@ class ComposeRequest {
       : kind = 'new',
         messageId = null,
         rowKey = null,
+        draftId = null,
+        laterAt = null,
+        _nonce = _counter++;
+
+  /// An email taken back off the schedule to be changed: its draft, and the
+  /// time it was set for.
+  ComposeRequest.fromSchedule({required int this.draftId, required DateTime this.laterAt})
+      : kind = 'new',
+        messageId = null,
+        rowKey = null,
+        to = const [],
+        subject = '',
+        body = '',
+        attachments = const [],
         _nonce = _counter++;
 
   /// With [body], the reply box opens with those words already in it, for
@@ -17,6 +31,8 @@ class ComposeRequest {
         to = const [],
         subject = '',
         attachments = const [],
+        draftId = null,
+        laterAt = null,
         _nonce = _counter++;
 
   ComposeRequest.forward(this.messageId, {required this.rowKey})
@@ -25,6 +41,8 @@ class ComposeRequest {
         subject = '',
         body = '',
         attachments = const [],
+        draftId = null,
+        laterAt = null,
         _nonce = _counter++;
 
   /// `new`, `reply`, `replyAll`, `forward`.
@@ -45,6 +63,13 @@ class ComposeRequest {
   /// Files to go with a new message, by where they are on this device
   /// (something shared to Précis from another app on a phone).
   final List<String> attachments;
+
+  /// The draft to open, when one was named (an email taken back off the
+  /// schedule); otherwise the newest new-message draft is picked up.
+  final int? draftId;
+
+  /// When the email in [draftId] was set to go out, before it was taken back.
+  final DateTime? laterAt;
 
   /// A new message that comes with something already in it (a clicked
   /// email link, something shared). It starts on its own: an unsent draft

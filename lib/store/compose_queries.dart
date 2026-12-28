@@ -140,6 +140,8 @@ extension ComposeQueries on AppDatabase {
         ..limit(1))
       .watchSingleOrNull();
 
+  Stream<Draft?> watchDraft(int id) => (select(drafts)..where((d) => d.id.equals(id))).watchSingleOrNull();
+
   Stream<int> watchDraftCount() => customSelect('SELECT COUNT(*) AS n FROM drafts', readsFrom: {drafts}).watchSingle().map((r) => r.read<int>('n'));
 
   // ---- recipients ------------------------------------------------------------

@@ -436,6 +436,39 @@ final class Google
     }
 
     /** @return array<string, mixed> */
+    /**
+     * Sends a finished email through Gmail, from the mailbox or one of the
+     * addresses Gmail sends as. Gmail files its own copy in Sent. Returns
+     * the new email's Gmail id.
+     */
+    public function sendRaw(int $accountId, string $raw, string $threadId = ''): string
+    {
+        $r = $this->upload($accountId, 'messages/send', $raw, $threadId === '' ? [] : ['threadId' => $threadId]);
+        return (string) ($r['id'] ?? '');
+    }
+
+    /** Files a copy of an email the owner sent some other way in Sent, in its conversation. */
+    public function insertSent(int $accountId, string $raw, string $threadId = ''): void
+    {
+        $this->upload($accountId, 'messages?internalDateSource=dateHeader', $raw, ['labelIds' => ['SENT']] + ($threadId === '' ? [] : ['threadId' => $threadId]));
+    }
+
+    /** A whole email to Gmail with what goes with it, as one upload (no 5 MB limit). */
+    private function upload(int $accountId, string $path, string $raw, array $meta): array
+    {
+        $boundary = 'precis' . bin2hex(random_bytes(12));
+        $body = "--$boundary\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" . ($meta === [] ? '{}' : Store::json($meta))
+            . "\r\n--$boundary\r\nContent-Type: message/rfc822\r\n\r\n" . $raw . "\r\n--$boundary--";
+        $url = 'https://gmail.googleapis.com/upload/gmail/v1/users/me/' . $path . (str_contains($path, '?') ? '&' : '?') . 'uploadType=multipart';
+        $r = $this->http->request('POST', $url, ['Authorization' => 'Bearer ' . $this->accessToken($accountId), 'Accept' => 'application/json', 'Content-Type' => 'multipart/related; boundary=' . $boundary], $body);
+        if ($r['status'] < 200 || $r['status'] >= 300) {
+            $json = Store::decode($r['body']);
+            $why = (string) ($json['error']['message'] ?? '');
+            throw new GoogleError('Gmail said no (' . $r['status'] . ($why === '' ? '' : ': ' . mb_substr($why, 0, 200)) . ').', $r['status'], $r['status'] === 401);
+        }
+        return Store::decode($r['body']);
+    }
+
     private function call(string $method, string $url, string $accessToken, ?string $body = null): array
     {
         $headers = ['Authorization' => 'Bearer ' . $accessToken, 'Accept' => 'application/json'];

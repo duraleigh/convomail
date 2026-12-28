@@ -16,7 +16,9 @@ import '../../app/shortcuts.dart';
 import '../../helper/device_join.dart';
 import '../../store/database.dart';
 import '../../store/people_queries.dart';
+import '../../sync/send_later.dart';
 import '../phone/phone_parts.dart';
+import '../screens/scheduled_page.dart';
 import '../screens/today_screen.dart' show DoneTodayList, pageMovingProvider;
 import '../theme/phone_theme.dart';
 import '../widgets/app_icon.dart';
@@ -24,7 +26,7 @@ import '../widgets/tonal_avatar.dart';
 
 /// What the phone layout is showing: one of the app's screens, or the Done
 /// page (opened from the side menu).
-enum CompactPage { main, done }
+enum CompactPage { main, done, scheduled }
 
 final compactPageProvider = NotifierProvider<CompactPageNotifier, CompactPage>(CompactPageNotifier.new);
 
@@ -45,11 +47,12 @@ class SettingsDetailOpen extends Notifier<bool> {
 }
 
 /// The places the side menu lists, in order.
-enum PhonePlace { today, focus, chats, feed, sent, done, attachments, noise, settings }
+enum PhonePlace { today, focus, chats, feed, sent, scheduled, done, attachments, noise, settings }
 
 /// Where the phone is, as the side menu names it.
 final phonePlaceProvider = Provider<PhonePlace>((ref) {
   if (ref.watch(compactPageProvider) == CompactPage.done) return PhonePlace.done;
+  if (ref.watch(compactPageProvider) == CompactPage.scheduled) return PhonePlace.scheduled;
   return switch (ref.watch(destinationProvider)) {
     Destination.today => PhonePlace.today,
     Destination.focus => PhonePlace.focus,
@@ -67,7 +70,11 @@ void goToPlace(WidgetRef ref, PhonePlace place) {
   ref.read(personListProvider.notifier).close();
   final page = ref.read(compactPageProvider.notifier);
   final dest = ref.read(destinationProvider.notifier);
-  page.show(place == PhonePlace.done ? CompactPage.done : CompactPage.main);
+  page.show(switch (place) {
+    PhonePlace.done => CompactPage.done,
+    PhonePlace.scheduled => CompactPage.scheduled,
+    _ => CompactPage.main,
+  });
   switch (place) {
     case PhonePlace.today:
       dest.select(Destination.today);
@@ -83,6 +90,7 @@ void goToPlace(WidgetRef ref, PhonePlace place) {
       dest.select(Destination.chats);
       ref.read(peopleFilterProvider.notifier).select(PeopleFilter.sent);
     case PhonePlace.done:
+    case PhonePlace.scheduled:
       break;
     case PhonePlace.attachments:
       dest.select(Destination.attachments);
@@ -206,6 +214,7 @@ class CompactShell extends ConsumerWidget {
                   child: switch (page) {
                     CompactPage.main => KeyedSubtree(key: ValueKey(destination), child: content(destination)),
                     CompactPage.done => const DonePage(),
+                    CompactPage.scheduled => const ScheduledPage(),
                   },
                 ),
               ],
@@ -547,6 +556,7 @@ class PhoneMenu extends ConsumerWidget {
     final chats = ref.watch(chatsUnreadProvider);
     final feed = ref.watch(feedMailProvider).where((i) => i.unread).length;
     final noise = ref.watch(noiseMailProvider).where((i) => i.unread).length;
+    final scheduled = ref.watch(scheduledEmailsProvider).value?.length ?? 0;
 
     Widget row(PhonePlace p, IconData icon, String label, [int count = 0]) {
       final on = p == place;
@@ -610,6 +620,7 @@ class PhoneMenu extends ConsumerWidget {
             row(PhonePlace.feed, Destination.feed.icon, 'Feed', feed),
             Padding(padding: const EdgeInsets.fromLTRB(24, 12, 24, 6), child: Text('More', style: TextStyle(fontSize: 14, color: scheme.onSurfaceVariant))),
             row(PhonePlace.sent, Icons.send_outlined, 'Sent'),
+            row(PhonePlace.scheduled, Icons.schedule_send_outlined, 'Scheduled', scheduled),
             row(PhonePlace.done, Icons.task_alt_rounded, 'Done'),
             row(PhonePlace.attachments, Destination.attachments.icon, 'Attachments'),
             row(PhonePlace.noise, Destination.noise.icon, 'Noise', noise),

@@ -24,12 +24,14 @@ import '../../../../mail/sending_route.dart';
 import '../../../../store/compose_queries.dart';
 import '../../../../store/database.dart';
 import '../../../../store/sync_queries.dart';
+import '../../../../sync/send_later.dart';
 import '../../../../sync/send_service.dart';
 import '../../../../sync/waiting_sends.dart';
 import '../../../phone/phone_parts.dart';
 import '../../../theme/phone_theme.dart';
 import '../../../theme/tokens.dart';
 import '../../../widgets/app_icon.dart';
+import '../../../widgets/send_later_picker.dart';
 import '../../../widgets/wavy_progress.dart';
 import '../../settings/sending_setup_dialog.dart';
 import 'compose_editor.dart';
@@ -430,6 +432,77 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
     }
   }
 
+  // ---- send later ------------------------------------------------------------
+
+  /// Asks when, then hands the finished email to the live site, which sends
+  /// it at that time whether or not this device is on.
+  Future<void> _sendLater() async {
+    if (_sending || _editor == null) return;
+    if (_to.isEmpty && _cc.isEmpty && _bcc.isEmpty) {
+      setState(() => _error = 'Add at least one recipient.');
+      _toFocus.requestFocus();
+      return;
+    }
+    if (_accountId == null) {
+      setState(() => _error = 'Add an account in Settings before sending.');
+      return;
+    }
+    final later = ref.read(sendLaterProvider);
+    if (!later.available) {
+      setState(() => _error = 'Send later needs the live site, and this device is not joined to it.');
+      return;
+    }
+    final at = await pickSendLaterTime(context, before: widget.request.laterAt);
+    if (at == null || !mounted) return;
+    _saveTimer?.cancel();
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    await _saveDraft();
+    final submission = ComposeSubmission(
+      accountId: _accountId!,
+      identityId: _identityId,
+      to: _to,
+      cc: _cc,
+      bcc: _bcc,
+      subject: _subject.text.trim(),
+      bodyHtml: _editor!.toHtml(),
+      attachments: _attachments,
+      inReplyToMessageId: _original?.id,
+      kind: _kind,
+      includeQuote: _includeQuote,
+      draftId: _draftId,
+    );
+    final label = _to.isNotEmpty ? (_to.first.name.isEmpty ? _to.first.address : _to.first.name) + (_to.length > 1 ? ' +${_to.length - 1}' : '') : '${_cc.length + _bcc.length} recipients';
+    try {
+      await later.schedule(submission, at, label: label, bodyJson: _editor!.toJson(), rowKey: widget.request.rowKey ?? widget.existingDraft?.rowKey);
+      if (!mounted) return;
+      _draftId = null;
+      messenger?.showSnackBar(SnackBar(
+        key: const ValueKey('later-set'),
+        persist: false,
+        duration: const Duration(seconds: 6),
+        content: Text('Set to send ${laterWhen(at)}. It is in Scheduled.'),
+        behavior: SnackBarBehavior.floating,
+      ));
+      widget.onClose();
+    } on MailTransportException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _sending = false;
+        _error = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _sending = false;
+        _error = 'It was not set for later: $e';
+      });
+    }
+  }
+
   // ---- build -----------------------------------------------------------------
 
   @override
@@ -706,9 +779,12 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
                       _touched();
                     case 'discard':
                       unawaited(_discard());
+                    case 'later':
+                      unawaited(_sendLater());
                   }
                 },
                 itemBuilder: (_) => [
+                  const PopupMenuItem(key: ValueKey('compose-send-later'), value: 'later', child: MenuLine(Icons.schedule_send_rounded, 'Send later')),
                   PopupMenuItem(key: const ValueKey('compose-formatting'), value: 'format', child: MenuLine(Icons.text_format_rounded, _formatting ? 'Hide format bar' : 'Format')),
                   const PopupMenuItem(key: ValueKey('compose-image'), value: 'picture', child: MenuLine(Icons.image_outlined, 'Insert picture')),
                   if (showQuoteToggle)
@@ -815,6 +891,28 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
               ],
             ),
           ),
+        // Taken back off the schedule: it waits for Send or Send later.
+        if (widget.request.laterAt != null)
+          Padding(
+            key: const ValueKey('compose-was-later'),
+            padding: gmail ? const EdgeInsets.fromLTRB(16, 8, 16, 0) : const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+              decoration: BoxDecoration(color: scheme.secondaryContainer, borderRadius: BorderRadius.circular(gmail ? 16 : AppShapes.md)),
+              child: Row(
+                children: [
+                  AppIcon(Icons.schedule_send_rounded, color: scheme.onSecondaryContainer, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'This email was set to send ${laterWhen(widget.request.laterAt!)}. It is off the schedule while you change it: it goes only when you press Send or Send later.',
+                      style: text.bodyMedium!.copyWith(color: scheme.onSecondaryContainer),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
         if (_error != null)
           Padding(
             padding: gmail ? const EdgeInsets.fromLTRB(16, 8, 16, 8) : const EdgeInsets.fromLTRB(12, 8, 12, 0),
@@ -851,7 +949,9 @@ class _ComposeFormState extends ConsumerState<ComposeForm> {
                       message: 'Send (Ctrl+Enter)',
                       child: FilledButton.icon(key: const ValueKey('compose-send'), onPressed: _send, icon: const AppIcon(Icons.send_rounded, size: 18), label: const Text('Send')),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 4),
+                    IconButton(key: const ValueKey('compose-send-later'), tooltip: 'Send later', onPressed: _sendLater, icon: const AppIcon(Icons.schedule_send_rounded, size: 20)),
+                    const SizedBox(width: 4),
                     // The middle buttons give way first on a narrow screen
                     // (they slide sideways); Send and Discard always show.
                     Expanded(

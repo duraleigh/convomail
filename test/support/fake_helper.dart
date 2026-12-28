@@ -57,6 +57,14 @@ class FakeHelper {
   /// Devices that said Précis was open in front of the user.
   final Set<int> inFront = {};
 
+  /// Emails set for later, as kept: the email (base64), from, to, what is
+  /// kept to open it again, when, and whether it was sent.
+  final Map<String, Map<String, Object?>> later = {};
+  final List<String> laterSent = [];
+
+  /// Why a Send now fails, when it should.
+  String? laterRefuse;
+
   /// Kinds the helper refuses, to check one bad change cannot block others.
   final Set<String> refuse = {};
   int calls = 0;
@@ -209,6 +217,37 @@ class FakeHelper {
           'emails': 200,
           'assistant': assistant,
         });
+      case 'POST /api/later':
+        final id = (j['id'] as String?) ?? 'later-${later.length + 1}-xxxxxxxx';
+        final view = (j['view'] as Map?)?.cast<String, Object?>() ?? const {};
+        later[id] = {'raw': j['raw'], 'from': j['from'], 'rcpts': j['rcpts'], 'draft': j['draft'], 'at': j['at']};
+        put('later', id, {'at': j['at'], 'from': j['from'], 'to': view['to'], 'subject': view['subject'], 'snippet': view['snippet'], 'n': view['n'], 'state': 'waiting'});
+        return json({'id': id, 'at': j['at']});
+      case 'POST /api/later/time':
+        final l = later['${j['id']}'];
+        if (l == null) return json({'ok': false});
+        l['at'] = j['at'];
+        put('later', '${j['id']}', {...?item('later', '${j['id']}'), 'at': j['at'], 'state': 'waiting'});
+        return json({'ok': true});
+      case 'POST /api/later/cancel':
+        final l = later.remove('${j['id']}');
+        if (l == null) return json({'gone': true});
+        remove('later', '${j['id']}');
+        return json({'draft': l['draft'], 'raw': l['raw'], 'at': l['at']});
+      case 'GET /api/later/get':
+        final l = later[uri.queryParameters['id']];
+        if (l == null) return json({'gone': true});
+        return json({'draft': l['draft'], 'raw': l['raw'], 'at': l['at']});
+      case 'POST /api/later/now':
+        final id = '${j['id']}';
+        if (laterRefuse != null) {
+          put('later', id, {...?item('later', id), 'state': 'failed', 'error': laterRefuse});
+          return json({'ok': false, 'error': laterRefuse});
+        }
+        if (later.remove(id) == null) return json({'ok': false, 'error': 'It is no longer waiting.'});
+        laterSent.add(id);
+        remove('later', id);
+        return json({'ok': true});
       case 'GET /api/devices':
         return json({
           'devices': [for (final e in names.entries) if (tokens.containsKey(e.key)) {'id': e.key, 'name': e.value, 'kind': 'windows', 'created': 1, 'last_seen': DateTime.now().millisecondsSinceEpoch ~/ 1000, 'revoked': 0}],

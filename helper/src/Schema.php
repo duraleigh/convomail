@@ -14,10 +14,13 @@ namespace Precis;
  * From version 2 the assistant's reading of an email is kept too: its one
  * sentence, whether it needs the owner, what is asked and by when, and why.
  * The email's words are fetched, read and let go; they are never stored.
+ *
+ * From version 7 an email the owner set to go out later is kept, sealed,
+ * until it is sent (then it is let go).
  */
 final class Schema
 {
-    public const VERSION = 6;
+    public const VERSION = 7;
 
     public static function migrate(Db $db): void
     {
@@ -79,6 +82,10 @@ final class Schema
             $db->exec('ALTER TABLE {readings} ADD COLUMN detail_tries INT NOT NULL DEFAULT 0');
             $db->exec('ALTER TABLE {readings} ADD COLUMN detail_after BIGINT NOT NULL DEFAULT 0');
             $db->exec('ALTER TABLE {readings} ADD COLUMN draft TEXT NULL');
+        }
+        if ($have < 7) {
+            // Emails set to go out later, each kept sealed until it is sent.
+            $db->exec('CREATE TABLE {later} (id VARCHAR(64) NOT NULL PRIMARY KEY, account_id BIGINT NOT NULL, at BIGINT NOT NULL, state VARCHAR(12) NOT NULL, tries INT NOT NULL DEFAULT 0, after_at BIGINT NOT NULL DEFAULT 0, error TEXT NULL, body ' . ($db->driver === 'mysql' ? 'LONGTEXT' : 'TEXT') . ' NOT NULL, made BIGINT NOT NULL, device BIGINT NOT NULL DEFAULT 0)' . $tail);
         }
         $db->upsert('meta', ['k' => 'schema'], ['v' => (string) self::VERSION]);
     }

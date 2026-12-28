@@ -96,6 +96,11 @@ final class App
         return new Sending($this->store());
     }
 
+    public function later(): Later
+    {
+        return new Later($this->store(), $this->google(), $this->sending(), $this->push());
+    }
+
     public function push(): Push
     {
         return new Push($this->store(), $this->http);
@@ -697,6 +702,21 @@ final class App
                 return Response::json(['devices' => array_values(array_filter($devices->all(), static fn (array $d): bool => (int) $d['revoked'] === 0)), 'me' => $id]);
             case 'POST /api/devices/code':
                 return Response::json(['code' => $devices->newCode(), 'minutes' => intdiv(Devices::CODE_LIFE, 60)]);
+            // Emails set to go out later (see Later).
+            case 'POST /api/later':
+                return Response::json($this->later()->put($id, $r->json() ?? []));
+            case 'POST /api/later/time':
+                $j = $r->json() ?? [];
+                return Response::json(['ok' => $this->later()->time((string) ($j['id'] ?? ''), (int) ($j['at'] ?? 0))]);
+            case 'POST /api/later/cancel':
+                $got = $this->later()->cancel((string) (($r->json() ?? [])['id'] ?? ''));
+                return Response::json($got === null ? ['gone' => true] : $got);
+            case 'GET /api/later/get':
+                $got = $this->later()->get((string) ($r->query['id'] ?? ''));
+                return Response::json($got === null ? ['gone' => true] : $got);
+            case 'POST /api/later/now':
+                $why = $this->later()->now((string) (($r->json() ?? [])['id'] ?? ''));
+                return Response::json($why === null ? ['ok' => true] : ['ok' => false, 'error' => $why]);
             case 'POST /api/devices/signout':
                 $devices->signOut((int) (($r->json() ?? [])['id'] ?? $id));
                 return Response::json(['ok' => true]);

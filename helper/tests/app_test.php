@@ -307,6 +307,26 @@ return [
         same(3, $s->app->sorter()->facts('sarah@x.com')['messagesReceived']);
     },
 
+    'a device sets an email for later, sees it among the changes, opens it, moves it and takes it back' => function (): void {
+        $s = new Site();
+        $token = $s->join();
+        $s->connectGoogle();
+        $raw = "From: me@example.com\r\nTo: marta@friend.example\r\nSubject: Dinner\r\n\r\nSee you at eight.";
+        $r = $s->api('POST', '/api/later', ['at' => $s->clock->now + 600, 'raw' => base64_encode($raw), 'from' => 'me@example.com', 'rcpts' => ['marta@friend.example'], 'draft' => ['subject' => 'Dinner'], 'view' => ['to' => 'Marta', 'subject' => 'Dinner', 'snippet' => 'See you at eight.', 'n' => 0]], $token);
+        same(200, $r->status, $r->body);
+        $id = (string) $r->data()['id'];
+        $changes = $s->api('GET', '/api/changes', null, $token, ['since' => '0'])->data()['items'];
+        $mine = array_values(array_filter($changes, static fn (array $i): bool => $i['kind'] === 'later' && $i['k'] === $id));
+        same(['Marta', 'Dinner', 'waiting'], [$mine[0]['data']['to'], $mine[0]['data']['subject'], $mine[0]['data']['state']]);
+        check(!str_contains((string) json_encode($changes), 'See you at eight') || $mine[0]['data']['snippet'] === 'See you at eight.', 'only the short view goes to every device');
+        same($raw, base64_decode((string) $s->api('GET', '/api/later/get', null, $token, ['id' => $id])->data()['raw']));
+        same(true, $s->api('POST', '/api/later/time', ['id' => $id, 'at' => $s->clock->now + 1200], $token)->data()['ok']);
+        same('Dinner', $s->api('POST', '/api/later/cancel', ['id' => $id], $token)->data()['draft']['subject']);
+        same(['gone' => true], $s->api('GET', '/api/later/get', null, $token, ['id' => $id])->data());
+        same(400, $s->api('POST', '/api/later', ['at' => 1], $token)->status);
+        same(401, $s->api('GET', '/api/later/get', null, null, ['id' => $id])->status);
+    },
+
     'a problem inside the helper says so plainly and gives nothing away' => function (): void {
         $s = new Site();
         $token = $s->join();

@@ -11,6 +11,8 @@ import '../../app/people_state.dart';
 import '../../app/search_state.dart';
 import '../../app/shortcuts.dart';
 import '../../helper/device_join.dart';
+import '../../sync/send_later.dart';
+import '../screens/scheduled_page.dart';
 import '../screens/today_screen.dart' show UpToDate;
 import '../theme/phone_theme.dart';
 import '../widgets/app_icon.dart';
@@ -109,6 +111,7 @@ class PcShell extends ConsumerWidget {
                                   // widths and state carry across.
                                   CompactPage.main => KeyedSubtree(key: ValueKey(destination.isList ? Destination.chats : destination), child: content(destination)),
                                   CompactPage.done => const DonePage(),
+                                  CompactPage.scheduled => const ScheduledPage(),
                                 },
                               ),
                             ],
@@ -279,6 +282,7 @@ class PcSide extends ConsumerWidget {
     final chats = ref.watch(chatsUnreadProvider);
     final feed = ref.watch(feedMailProvider).where((i) => i.unread).length;
     final noise = ref.watch(noiseMailProvider).where((i) => i.unread).length;
+    final scheduled = ref.watch(scheduledEmailsProvider).value?.length ?? 0;
 
     // Opening Feed counts as having seen what is new in it.
     void markSeen() {
@@ -400,6 +404,8 @@ class PcSide extends ConsumerWidget {
                       child: SizedBox(width: folded ? 40 : null, child: Divider(height: 1, thickness: 1, color: PhoneLook.of(context)!.line)),
                     ),
                     item(PhonePlace.sent, Icons.send_outlined, 'Sent'),
+                    gap,
+                    item(PhonePlace.scheduled, Icons.schedule_send_outlined, 'Scheduled', count: scheduled),
                     gap,
                     item(PhonePlace.done, Icons.task_alt_rounded, 'Done'),
                     gap,

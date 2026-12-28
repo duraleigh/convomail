@@ -145,6 +145,27 @@ void main() {
     await teardown(tester);
   });
 
+  testWidgets('Send later sits next to Send; with no live site it says so and sets nothing', (tester) async {
+    await pumpApp(tester);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settle(tester);
+    final send = tester.getRect(find.byKey(const ValueKey('compose-send')));
+    final later = tester.getRect(find.byKey(const ValueKey('compose-send-later')));
+    expect(later.left, greaterThan(send.right));
+    expect(later.left - send.right, lessThan(24));
+    expect((later.center.dy - send.center.dy).abs(), lessThan(2));
+
+    await tester.enterText(find.descendant(of: find.byType(RecipientField).first, matching: find.byType(TextField)), 'pat@friend.example,');
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('compose-send-later')));
+    await settle(tester);
+    expect(find.textContaining('Send later needs the live site'), findsOneWidget);
+    expect(find.text('Tomorrow morning'), findsNothing, reason: 'no times are offered when it cannot be set');
+    await teardown(tester);
+  });
+
   testWidgets('recipient field: autocomplete from contacts, chips, typed address, invalid text ignored', (tester) async {
     await pumpApp(tester);
     final container = ProviderScope.containerOf(tester.element(find.byType(AppShell)));

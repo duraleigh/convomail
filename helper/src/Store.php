@@ -13,7 +13,7 @@ final class Store
     public const DEVICE_KINDS = ['sender', 'rule', 'tag', 'rowpref', 'reminder', 'done', 'msgfix', 'addr', 'me', 'book', 'names', 'pref', 'group', 'gmember', 'cardfix', 'timely'];
 
     /** Kinds only the helper writes. */
-    public const HELPER_KINDS = ['sort', 'read', 'day', 'leg', 'booking'];
+    public const HELPER_KINDS = ['sort', 'read', 'day', 'leg', 'booking', 'later'];
 
     public function __construct(public readonly Db $db, public readonly Crypto $crypto, private readonly ?\Closure $clock = null)
     {

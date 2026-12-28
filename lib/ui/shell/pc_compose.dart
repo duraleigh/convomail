@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/compose_state.dart';
 import '../screens/chats/compose/compose_form.dart';
-import '../screens/chats/compose/compose_pane.dart' show latestNewDraftProvider;
+import '../screens/chats/compose/compose_pane.dart' show composeDraftProvider;
 import '../theme/phone_theme.dart';
 import '../widgets/app_icon.dart';
 
@@ -41,7 +41,7 @@ class _PcComposeWindowState extends ConsumerState<PcComposeWindow> {
     if (request == null) return const SizedBox.shrink();
     final look = PhoneLook.of(context)!;
     final scheme = Theme.of(context).colorScheme;
-    final draft = ref.watch(latestNewDraftProvider);
+    final draft = ref.watch(composeDraftProvider(request.draftId));
     void close() => ref.read(composeProvider.notifier).close();
     // The top line is the subject: what is typed, or what the email came with.
     final shown = (_title ?? (request.isPrefilled ? request.subject : (draft.value?.subject ?? request.subject))).trim();

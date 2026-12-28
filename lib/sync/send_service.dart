@@ -195,6 +195,24 @@ class SendService {
     }
   }
 
+  /// The finished email exactly as Send would send it now (the quoted
+  /// original, the files, the signature), for the helper to send at a later
+  /// time: who it is from, and everyone it goes to, Bcc included.
+  Future<({String raw, String from, List<String> rcpts, String messageId})> buildForLater(ComposeSubmission s) async {
+    final account = await _db.accountById(s.accountId);
+    if (account == null) throw const MailTransportException('That account no longer exists.');
+    final identity = s.identityId == null ? null : await _db.identityById(s.identityId!);
+    final from = RemoteAddress(identity?.email ?? account.email, identity?.name ?? account.displayName);
+    if (identity != null && needsSendingSetup(identity, account)) {
+      throw MailTransportException("Mail from ${identity.email} can't be sent until its password is added. Settings → Accounts → ${identity.email} → Set up sending.", isAuthFailure: true);
+    }
+    final rcpts = [for (final a in [...s.to, ...s.cc, ...s.bcc]) a.address];
+    if (rcpts.isEmpty) throw const MailTransportException('Add at least one recipient.');
+    final original = s.inReplyToMessageId == null ? null : await _db.messageById(s.inReplyToMessageId!);
+    final built = await MimeFactory.build(await _outgoing(s, from, identity, original));
+    return (raw: built.raw, from: from.address, rcpts: rcpts, messageId: built.messageId);
+  }
+
   Future<OutgoingMessage> _outgoing(ComposeSubmission s, RemoteAddress from, Identity? identity, Message? original) async {
     // The signature is part of the editor document (inserted when the
     // composer opens, editable before send), so nothing is appended here.
