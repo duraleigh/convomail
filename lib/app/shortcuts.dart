@@ -1,3 +1,4 @@
+import 'package:appflowy_editor/appflowy_editor.dart' show KeyboardServiceWidget;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,11 +27,13 @@ class SlashSearchIntent extends Intent {
   const SlashSearchIntent();
 }
 
-/// True when the cursor is in a box you type in.
+/// True when the cursor is in a box you type in: an ordinary box, or the
+/// email-words box (and the signature box), which is a different kind.
 bool typingInABox() {
   final context = FocusManager.instance.primaryFocus?.context;
   if (context == null) return false;
-  return context.widget is EditableText || context.findAncestorStateOfType<EditableTextState>() != null;
+  if (context.widget is EditableText || context.findAncestorStateOfType<EditableTextState>() != null) return true;
+  return context.widget is KeyboardServiceWidget || context.findAncestorWidgetOfExactType<KeyboardServiceWidget>() != null;
 }
 
 /// Ctrl+C while words are highlighted inside a designed email.

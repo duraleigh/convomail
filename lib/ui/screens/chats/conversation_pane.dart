@@ -355,9 +355,9 @@ class _ThreadedList extends ConsumerWidget {
                   if (expanded.contains(m.id)) n.toggle(m.id);
                 }
               } else {
-                for (final m in msgs) {
-                  n.expand(m.id);
-                }
+                // Only the newest email opens; the older ones stay closed,
+                // one line each, in order above it.
+                n.expand(msgs.first.id);
                 for (final m in msgs.where((m) => !m.isSeen && !m.isFromMe)) {
                   ref.read(rowActionsProvider).markMessageRead(m.id);
                 }
@@ -404,7 +404,8 @@ class _DaySection {
 final _threadCountsProvider = FutureProvider.family<Map<String, int>, String>((ref, joined) => ref.watch(databaseProvider).threadCounts(joined.isEmpty ? const [] : joined.split('\n')));
 
 /// Collapsed: subject, count pill, latest sender and preview, time.
-/// Expanded: every message of this row in the thread, as MessageCards.
+/// Expanded: the messages of this row in the thread, oldest at the top;
+/// the ones not opened show as one line each, the newest opens in full.
 class _ThreadCard extends StatelessWidget {
   const _ThreadCard({
     required this.threadKey,

@@ -133,8 +133,18 @@ void main() {
     await tester.tap(find.byKey(ValueKey('thread-card-$newestId')));
     await tester.pumpAndSettle();
     expect(find.textContaining('Newest words here'), findsWidgets);
-    expect(find.textContaining('Final version attached'), findsOneWidget);
     expect((await db.messageById(newestId))!.isSeen, isTrue, reason: 'opening it reads it');
+    // Only the newest opens in full; the older one is a closed line above it.
+    expect(find.byKey(ValueKey('message-card-$newestId')), findsOneWidget);
+    expect(find.byKey(ValueKey('message-card-$sarahMsg2')), findsNothing, reason: 'the older email stays closed');
+    final older = find.byKey(ValueKey('collapsed-message-$sarahMsg2'));
+    expect(older, findsOneWidget);
+    expect(tester.getTopLeft(older).dy, lessThan(tester.getTopLeft(find.byKey(ValueKey('message-card-$newestId'))).dy), reason: 'older emails sit above, in order');
+    // Tapping the closed line opens that one too.
+    await tester.tap(older);
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey('message-card-$sarahMsg2')), findsOneWidget);
+    expect(find.textContaining('Final version attached'), findsWidgets);
 
     // Collapsing the card is not undone while the chat stays open.
     await tester.tap(find.descendant(of: find.byType(ConversationPane), matching: find.text('Re: Design review')).first);
@@ -181,7 +191,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('Final version attached'), findsOneWidget);
-    expect(find.textContaining('The mockups are ready'), findsOneWidget, reason: "both of Sarah's messages in the thread expand");
+    // The older email in the thread is a closed line until it is tapped.
+    expect(find.textContaining('The mockups are ready'), findsNothing, reason: 'only the newest opens');
+    await tester.tap(find.byWidgetPredicate((w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('collapsed-message-')).first);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('The mockups are ready'), findsOneWidget);
     expect(find.textContaining('remote images'), findsNothing);
     expect(find.textContaining('Remote images'), findsNothing);
     expect(find.text('Load images'), findsNothing);
