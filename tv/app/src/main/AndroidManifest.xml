@@ -30,6 +30,11 @@
             android:name=".PreviewActivity"
             android:exported="false" />
 
+        <!-- The screensaver's colors and sound, worked with the remote. -->
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="false" />
+
         <!-- The screensaver. Only Android itself may start it. -->
         <service
             android:name=".PrecisDream"

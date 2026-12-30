@@ -49,4 +49,26 @@ void main() {
     expect(solid.chrome.a, 1);
     expect(solid.panel.a, 1);
   });
+
+  test('light mode is see-through too, a little more than dark; both more than before', () {
+    const blue = WinLook(accent: Color(0xFF0078D4), accentOnDark: Color(0xFF60CDFF), accentOnLight: Color(0xFF005FB8), transparency: true);
+    final light = PcTheme.light(blue).extension<PhoneLook>()!;
+    final dark = PcTheme.dark(blue).extension<PhoneLook>()!;
+    expect(light.glass, isTrue);
+    expect(light.chrome.a, closeTo(PcTheme.chromeOpacityLight, 0.01));
+    expect(light.chrome.a, lessThan(dark.chrome.a));
+    expect(dark.chrome.a, lessThan(0.8));
+  });
+
+  test('my own color takes the place of Windows\' accent; easy-to-read shades of it for words', () {
+    const blue = WinLook(accent: Color(0xFF0078D4), accentOnDark: Color(0xFF60CDFF), accentOnLight: Color(0xFF005FB8), transparency: true);
+    const green = Color(0xFF43A047);
+    final mine = blue.withColor(green);
+    expect(mine.accent, green);
+    expect(mine.transparency, isTrue, reason: 'the see-through look stays as Windows has it');
+    expect(HSLColor.fromColor(mine.accentOnDark).lightness, greaterThanOrEqualTo(0.65));
+    expect(HSLColor.fromColor(mine.accentOnLight).lightness, lessThanOrEqualTo(0.41));
+    expect(PcTheme.dark(mine).colorScheme.primary, mine.accentOnDark);
+    expect(PcTheme.light(mine).colorScheme.primary, mine.accentOnLight);
+  });
 }

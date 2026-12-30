@@ -340,8 +340,11 @@ class _PrecisAppState extends ConsumerState<PrecisApp> {
     // The phone wears its own look; the PC keeps the one it has.
     final phone = ref.watch(phoneLookProvider);
     final wall = phone ? ref.watch(wallColorsProvider) : null;
-    // The PC takes its colors from Windows.
-    final win = phone ? WinLook.standard : ref.watch(winLookProvider);
+    // The PC takes its colors from Windows, or its one color from the owner's
+    // own pick in Settings.
+    final windows = phone ? WinLook.standard : ref.watch(winLookProvider);
+    final picked = phone ? null : settings.pcColor;
+    final win = picked == null ? windows : windows.withColor(Color(picked));
     final contrast = !phone && win.contrast != null;
     return MaterialApp(
       title: 'Précis',

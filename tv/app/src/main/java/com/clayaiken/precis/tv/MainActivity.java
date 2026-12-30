@@ -77,6 +77,7 @@ public final class MainActivity extends Activity {
             text("This TV is joined to Précis.", 22, Color.WHITE);
             text("When Précis is the TV's screensaver, it shows your Précis page and keeps it up to date.", 18, 0xFFC8C8C8);
             button("Show the page now", () -> startActivity(new Intent(this, PreviewActivity.class))).requestFocus();
+            button("Colors and sound", () -> startActivity(new Intent(this, SettingsActivity.class)));
             button("Take this TV off Précis", () -> {
                 Join.leave(this);
                 draw(null);

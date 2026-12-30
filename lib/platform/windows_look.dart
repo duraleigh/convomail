@@ -35,6 +35,18 @@ class WinLook {
   /// whose settings cannot be read.
   static const standard = WinLook(accent: Color(0xFF0078D4), accentOnDark: Color(0xFF60CDFF), accentOnLight: Color(0xFF005FB8), transparency: false);
 
+  /// The same, with [color] in place of Windows' accent color: a lighter
+  /// shade of it for a dark page and a darker one for a light page, so
+  /// words in it stay easy to read.
+  WinLook withColor(Color color) {
+    final hsl = HSLColor.fromColor(color);
+    return copyWith(
+      accent: color,
+      accentOnDark: hsl.withLightness(hsl.lightness.clamp(0.66, 0.85)).toColor(),
+      accentOnLight: hsl.withLightness(hsl.lightness.clamp(0.22, 0.40)).toColor(),
+    );
+  }
+
   WinLook copyWith({Color? accent, Color? accentOnDark, Color? accentOnLight, bool? transparency, WinContrast? contrast, bool noContrast = false}) => WinLook(
         accent: accent ?? this.accent,
         accentOnDark: accentOnDark ?? this.accentOnDark,

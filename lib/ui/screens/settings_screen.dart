@@ -27,6 +27,7 @@ import 'settings/contacts_section.dart';
 import 'settings/devices_section.dart';
 import 'settings/feeds_section.dart';
 import 'settings/misc_sections.dart';
+import 'settings/pc_color_section.dart';
 import 'settings/people_groups_section.dart';
 import 'settings/set_parts.dart';
 
@@ -350,7 +351,12 @@ class _AppearanceDetail extends ConsumerWidget {
         ),
         if (PhoneLook.of(context) != null) ...[
           const SizedBox(height: AppSpace.sm),
-          Text(PhoneLook.of(context)!.pc ? '“System” follows Windows. The accent color and the see-through parts come from Windows too.' : '“System” follows your phone. The colors come from your wallpaper.', style: text.bodySmall!.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          Text(PhoneLook.of(context)!.pc ? '“System” follows Windows. The see-through parts come from Windows too.' : '“System” follows your phone. The colors come from your wallpaper.', style: text.bodySmall!.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+        ],
+        // The PC's one color: Windows' accent, or the owner's own.
+        if (PhoneLook.of(context)?.pc ?? false) ...[
+          const SizedBox(height: AppSpace.xl),
+          const PcColorSection(),
         ],
         const SizedBox(height: AppSpace.xl),
         const SetLabel('Clock'),

@@ -13,8 +13,11 @@ abstract final class PcTheme {
   static ThemeData dark(WinLook win) => _build(win, Brightness.dark);
 
   /// How much of the top row and the left list the tint covers; the rest is
-  /// the blurred desktop.
-  static const double chromeOpacity = 0.80;
+  /// the blurred desktop. Lighter in light mode: a near-white tint hides
+  /// what is behind far more than a dark one does, so at the same amount
+  /// light mode looked plain.
+  static const double chromeOpacity = 0.60;
+  static const double chromeOpacityLight = 0.50;
 
   /// The same for the panel the pages sit on.
   static const double panelOpacity = 0.88;
@@ -154,7 +157,7 @@ abstract final class PcTheme {
       search: dark ? w(0.1) : w(0.8),
       bar: dark ? w(0.08) : w(0.6),
       menu: dark ? const Color(0xFF2C2C2C) : const Color(0xFFF9F9F9),
-      chrome: page.withValues(alpha: chromeOpacity),
+      chrome: page.withValues(alpha: dark ? chromeOpacity : chromeOpacityLight),
       panel: page.withValues(alpha: panelOpacity),
       card: dark ? const Color(0xFF2B2B2B) : Colors.white,
       tone: dark ? w(0.11) : k(0.065),

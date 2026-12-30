@@ -138,6 +138,27 @@ return [
         check(!str_contains($html, 'Needs you') && !str_contains($html, 'The Lede'), 'a card with nothing in it is not drawn');
     },
 
+    'each email row carries the same short mark every time, so the TV can tell a new one and play its sound' => function () use ($tv, $busy): void {
+        $w = $busy();
+        $d = $tv($w)->day();
+        $keys = array_merge(array_column($d['needs'], 'key'), array_column($d['know'], 'key'));
+        same(2, count(array_unique($keys)));
+        foreach ($keys as $k) {
+            check(preg_match('~^[nk][0-9a-f]{12}$~', $k) === 1, 'a short plain mark: ' . $k);
+        }
+        $html = Tv::draw($d);
+        foreach ($keys as $k) {
+            check(str_contains($html, 'data-new="' . $k . '"'));
+        }
+        // An hour on, the same emails have the same marks.
+        $w->later(3600);
+        $again = $tv($w)->day();
+        same($keys, array_merge(array_column($again['needs'], 'key'), array_column($again['know'], 'key')));
+        // The page asks the TV app for its colors and calls it for a new email.
+        $shell = Tv::shell();
+        check(str_contains($shell, 'tv.look()') && str_contains($shell, 'tv.newMail('));
+    },
+
     'more than fits is counted, not drawn' => function () use ($tv): void {
         $w = new World();
         $now = $w->clock->now;

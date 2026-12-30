@@ -10,6 +10,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -34,7 +35,6 @@ import java.io.IOException;
  * tries again each minute.
  */
 final class Page {
-    private static final int GRAY = 0xFF1C1C1C;
     private static final long AGAIN = 60_000;
 
     private final Context context;
@@ -49,22 +49,25 @@ final class Page {
 
     Page(Context context) {
         this.context = context;
+        // The background picked on the TV, also behind the clock when the page cannot be had.
+        int page = 0xFF000000 | Look.rgb(context, Look.Part.PAGE);
+        boolean black = Look.blackWriting(context);
         root = new FrameLayout(context);
-        root.setBackgroundColor(GRAY);
+        root.setBackgroundColor(page);
 
         instead = new LinearLayout(context);
         instead.setOrientation(LinearLayout.VERTICAL);
         instead.setGravity(Gravity.CENTER);
-        instead.setBackgroundColor(GRAY);
+        instead.setBackgroundColor(page);
         TextClock clock = new TextClock(context);
         clock.setFormat12Hour("HH:mm");
         clock.setFormat24Hour("HH:mm");
-        clock.setTextColor(Color.WHITE);
+        clock.setTextColor(black ? Color.BLACK : Color.WHITE);
         clock.setTextSize(TypedValue.COMPLEX_UNIT_SP, 96);
         clock.setGravity(Gravity.CENTER);
         instead.addView(clock, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         words = new TextView(context);
-        words.setTextColor(0xFFC8C8C8);
+        words.setTextColor(black ? 0xFF404040 : 0xFFC8C8C8);
         words.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         words.setGravity(Gravity.CENTER);
         words.setLineSpacing(0, 1.25f);
@@ -144,7 +147,7 @@ final class Page {
 
     private WebView make() {
         WebView view = new WebView(context);
-        view.setBackgroundColor(GRAY);
+        view.setBackgroundColor(0xFF000000 | Look.rgb(context, Look.Part.PAGE));
         view.setFocusable(false);
         view.setFocusableInTouchMode(false);
         view.setVerticalScrollBarEnabled(false);
@@ -160,6 +163,9 @@ final class Page {
         settings.setUseWideViewPort(true);
         settings.setLoadWithOverviewMode(true);
         settings.setSupportZoom(false);
+        // The page asks for the colors picked on the TV, and for the sound
+        // when a new email comes in. It is only ever the helper's TV page.
+        view.addJavascriptInterface(new Bridge(), "PrecisTv");
         view.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
@@ -217,5 +223,21 @@ final class Page {
             }
         });
         return view;
+    }
+
+    /** What the page may ask of the TV: its colors, and its sound for a new email. */
+    private final class Bridge {
+        @JavascriptInterface
+        public String look() {
+            return Look.css(context);
+        }
+
+        /** A new email came into Needs you or Good to know; [hour] is the owner's. Quiet outside 06:00–20:00. */
+        @JavascriptInterface
+        public void newMail(int hour) {
+            if (hour >= 6 && hour < 20) {
+                Sounds.play(Look.sound(context));
+            }
+        }
     }
 }

@@ -19,6 +19,7 @@ class AppSettings {
     this.showBadge = true,
     this.updateFeedUrl = '',
     this.onboardingDone = false,
+    this.pcColor,
   });
 
   final ThemeMode themeMode;
@@ -48,6 +49,10 @@ class AppSettings {
   final String updateFeedUrl;
   final bool onboardingDone;
 
+  /// The PC's one color when the owner picked their own (0xAARRGGBB); null
+  /// means Windows' accent color, which is also what it goes back to.
+  final int? pcColor;
+
   AppSettings copyWith({
     ThemeMode? themeMode,
     bool? dynamicColor,
@@ -62,6 +67,8 @@ class AppSettings {
     bool? showBadge,
     String? updateFeedUrl,
     bool? onboardingDone,
+    int? pcColor,
+    bool windowsColor = false,
   }) =>
       AppSettings(
         themeMode: themeMode ?? this.themeMode,
@@ -77,6 +84,7 @@ class AppSettings {
         showBadge: showBadge ?? this.showBadge,
         updateFeedUrl: updateFeedUrl ?? this.updateFeedUrl,
         onboardingDone: onboardingDone ?? this.onboardingDone,
+        pcColor: windowsColor ? null : (pcColor ?? this.pcColor),
       );
 }
 
@@ -96,6 +104,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
   static const _kShowBadge = 'windows.showBadge';
   static const _kUpdateFeed = 'updates.feedUrl';
   static const _kOnboardingDone = 'onboarding.done';
+  static const _kPcColor = 'appearance.pcColor';
 
   @override
   AppSettings build() {
@@ -126,6 +135,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
     final badge = await db.getSetting(_kShowBadge);
     final feed = await db.getSetting(_kUpdateFeed);
     final onboarded = await db.getSetting(_kOnboardingDone);
+    final pcColor = await db.getSetting(_kPcColor);
     if (!ref.mounted) return;
     state = AppSettings(
       themeMode: ThemeMode.values.firstWhere((m) => m.name == theme, orElse: () => ThemeMode.system),
@@ -141,6 +151,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
       showBadge: badge != 'false',
       updateFeedUrl: feed ?? '',
       onboardingDone: onboarded == 'true',
+      pcColor: int.tryParse(pcColor ?? '', radix: 16),
     );
     loaded = true;
   }
@@ -198,6 +209,12 @@ class SettingsNotifier extends Notifier<AppSettings> {
   Future<void> setBlockRemoteImages(bool on) async {
     state = state.copyWith(blockRemoteImages: on);
     await _db.putSetting(_kBlockImages, on.toString());
+  }
+
+  /// The PC's own color; null goes back to Windows' accent color.
+  Future<void> setPcColor(Color? color) async {
+    state = color == null ? state.copyWith(windowsColor: true) : state.copyWith(pcColor: color.toARGB32());
+    await _db.putSetting(_kPcColor, color == null ? '' : color.toARGB32().toRadixString(16).padLeft(8, '0'));
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {

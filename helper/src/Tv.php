@@ -78,10 +78,10 @@ final class Tv
             foreach ($lines['needs'] as $n) {
                 $ask = (string) $n['ask'];
                 $line = (string) $n['line'];
-                $needs[] = ['name' => (string) $n['name'], 'ask' => $ask, 'line' => $line === $ask ? '' : $line, 'when' => self::stamp((int) $n['at'], $now, $zone), 'by' => $n['due'] === null ? '' : self::by((int) $n['due'], $now, $zone), 'late' => $n['due'] !== null && (int) $n['due'] <= $now];
+                $needs[] = ['key' => self::key('n', (string) $n['name'], (int) $n['at']), 'name' => (string) $n['name'], 'ask' => $ask, 'line' => $line === $ask ? '' : $line, 'when' => self::stamp((int) $n['at'], $now, $zone), 'by' => $n['due'] === null ? '' : self::by((int) $n['due'], $now, $zone), 'late' => $n['due'] !== null && (int) $n['due'] <= $now];
             }
             foreach ($lines['feed'] as $f) {
-                $know[] = ['name' => (string) $f['name'], 'line' => (string) $f['line'], 'when' => self::stamp((int) $f['at'], $now, $zone)];
+                $know[] = ['key' => self::key('k', (string) $f['name'], (int) $f['at']), 'name' => (string) $f['name'], 'line' => (string) $f['line'], 'when' => self::stamp((int) $f['at'], $now, $zone)];
             }
         }
         $events = $this->schedule($midnight, $now, $zone);
@@ -344,6 +344,15 @@ final class Tv
 
     // ---- drawing --------------------------------------------------------------------------
 
+    /**
+     * The same short mark for an email every time the page is drawn, so the
+     * TV can tell an email it has not shown before (and play its sound).
+     */
+    private static function key(string $part, string $name, int $at): string
+    {
+        return $part . substr(sha1($name . '|' . $at), 0, 12);
+    }
+
     private static function e(string $s): string
     {
         return htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -361,6 +370,13 @@ final class Tv
         $letters = $words === [] ? '?' : mb_strtoupper(mb_substr($words[0], 0, 1) . (count($words) > 1 ? mb_substr($words[count($words) - 1], 0, 1) : ''));
         $color = self::AVATARS[abs(crc32($name)) % count(self::AVATARS)];
         return '<div class="av" style="background:' . $color . '">' . self::e($letters) . '</div>';
+    }
+
+    /** @param array<string, mixed> $row */
+    private static function mark(array $row): string
+    {
+        $key = (string) ($row['key'] ?? '');
+        return $key === '' ? '' : ' data-new="' . self::e($key) . '"';
     }
 
     private static function card(string $title, int $count, string $rows, int $more, string $class = ''): string
@@ -382,7 +398,7 @@ final class Tv
         if ($d['needs'] !== []) {
             $rows = '';
             foreach ($d['needs'] as $n) {
-                $rows .= '<div class="row">' . self::avatar((string) $n['name']) . '<div class="txt"><div class="who">' . $e($n['name']) . '<span>' . $e($n['when']) . '</span></div><div class="ask">' . $e($n['ask']) . '</div>'
+                $rows .= '<div class="row"' . self::mark($n) . '>' . self::avatar((string) $n['name']) . '<div class="txt"><div class="who">' . $e($n['name']) . '<span>' . $e($n['when']) . '</span></div><div class="ask">' . $e($n['ask']) . '</div>'
                     . ($n['line'] === '' ? '' : '<div class="line">' . $e($n['line']) . '</div>')
                     . ($n['by'] === '' ? '' : '<div class="chip' . ($n['late'] ? ' late' : '') . '">' . $e($n['by']) . '</div>') . '</div></div>';
             }
@@ -391,7 +407,7 @@ final class Tv
         if ($d['know'] !== []) {
             $rows = '';
             foreach ($d['know'] as $k) {
-                $rows .= '<div class="row">' . self::avatar((string) $k['name']) . '<div class="txt"><div class="who">' . $e($k['name']) . '<span>' . $e($k['when']) . '</span></div><div class="line">' . $e($k['line']) . '</div></div></div>';
+                $rows .= '<div class="row"' . self::mark($k) . '>' . self::avatar((string) $k['name']) . '<div class="txt"><div class="who">' . $e($k['name']) . '<span>' . $e($k['when']) . '</span></div><div class="line">' . $e($k['line']) . '</div></div></div>';
             }
             $mail .= self::card('Good to know', count($d['know']) + $d['knowMore'], $rows, $d['knowMore']);
         }
@@ -542,6 +558,23 @@ svg{width:1em;height:1em;fill:currentColor;flex:none}
   var D = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   var M = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var zone = null, last = 0, mark = '', step = 0;
+  // The TV app's own colors (picked on the TV with the remote), and its
+  // sound for a new email. In a plain browser there is neither.
+  var tv = window.PrecisTv || null, seen = null;
+  function dress() {
+    if (!tv) return;
+    try { var l = JSON.parse(tv.look()); for (var k in l) document.documentElement.style.setProperty('--' + k, l[k]); } catch (e) {}
+  }
+  // The first look is what was already there; after that, an email the page
+  // has not shown before asks the TV for its sound (the hour is the owner's,
+  // for the TV's quiet hours).
+  function fresh() {
+    var rows = content.querySelectorAll('[data-new]'), added = false, k;
+    for (var i = 0; i < rows.length; i++) { k = rows[i].getAttribute('data-new'); if (seen && !seen[k]) added = true; }
+    if (!seen) seen = {};
+    for (var j = 0; j < rows.length; j++) seen[rows[j].getAttribute('data-new')] = true;
+    if (added && tv) { try { tv.newMail(there(Date.now()).getUTCHours()); } catch (e) {} }
+  }
   var root = document.documentElement, stage = document.getElementById('stage'), content = document.getElementById('content'), note = document.getElementById('note');
   function two(n) { return n < 10 ? '0' + n : '' + n; }
   // The owner's own time, whatever zone the TV is set to: read with the UTC getters.
@@ -578,7 +611,7 @@ svg{width:1em;height:1em;fill:currentColor;flex:none}
       zone = j.zone;
       last = Date.now();
       note.textContent = '';
-      if (j.mark !== mark) { mark = j.mark; content.innerHTML = j.html; fit(); }
+      if (j.mark !== mark) { mark = j.mark; content.innerHTML = j.html; fit(); fresh(); }
       tick();
     }).catch(function () {
       note.textContent = last ? 'Not updated since ' + clock(last) : 'Précis cannot reach its helper.';
@@ -587,6 +620,7 @@ svg{width:1em;height:1em;fill:currentColor;flex:none}
   // A still picture can mark a screen: the whole page drifts a little each minute.
   var drift = [[0, 0], [0.35, 0.2], [0.7, 0], [0.35, -0.2], [0, 0], [-0.35, 0.2], [-0.7, 0], [-0.35, -0.2]];
   function move() { step = (step + 1) % drift.length; stage.style.transform = 'translate(' + drift[step][0] + 'rem,' + drift[step][1] + 'rem)'; }
+  dress();
   tick();
   load();
   setInterval(tick, 1000);
