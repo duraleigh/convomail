@@ -170,6 +170,30 @@ return [
         check(str_contains(Tv::draw($d), 'and 2 more'));
     },
 
+    'an all-day event shows on its own day only: on New Year\'s Day, New Year\'s Eve is not on the Schedule' => function () use ($tv): void {
+        $w = new World();
+        $w->readings->setZone(-300);
+        // 07:09 in New York on New Year's Day.
+        $w->clock->now = gmmktime(12, 9, 0, 1, 1, 2027);
+        $w->fake->calendars = ['holidays@example.com' => ['selected' => true, 'events' => [
+            ['id' => 'eve', 'iCalUID' => 'eve@g', 'summary' => "New Year's Eve", 'start' => ['date' => '2026-12-31'], 'end' => ['date' => '2027-01-01']],
+            ['id' => 'day', 'iCalUID' => 'day@g', 'summary' => "New Year's Day", 'start' => ['date' => '2027-01-01'], 'end' => ['date' => '2027-01-02']],
+            ['id' => 'next', 'iCalUID' => 'next@g', 'summary' => 'Back to work', 'start' => ['date' => '2027-01-02'], 'end' => ['date' => '2027-01-03']],
+        ]]];
+        same(["New Year's Day"], array_column($tv($w)->day()['events'], 'title'));
+
+        // Late in the evening it is still New Year's Day.
+        $w->later(15 * 3600);
+        same(["New Year's Day"], array_column($tv($w)->day()['events'], 'title'));
+
+        // A list kept from before the fix (no dates, moments as world time) is read the same way.
+        $w->store->set('tv.schedule', (string) json_encode(['day' => gmmktime(5, 0, 0, 1, 1, 2027), 'at' => $w->clock->now, 'events' => [
+            ['uid' => 'eve@g', 'title' => "New Year's Eve", 'start' => gmmktime(0, 0, 0, 12, 31, 2026), 'end' => gmmktime(0, 0, 0, 1, 1, 2027), 'allDay' => true, 'where' => ''],
+            ['uid' => 'day@g', 'title' => "New Year's Day", 'start' => gmmktime(0, 0, 0, 1, 1, 2027), 'end' => gmmktime(0, 0, 0, 1, 2, 2027), 'allDay' => true, 'where' => ''],
+        ]]));
+        same(["New Year's Day"], array_column($tv($w)->day()['events'], 'title'));
+    },
+
     'Schedule is today on the ticked calendars, asked of Google at most every five minutes' => function () use ($tv): void {
         $w = new World();
         $w->readings->setZone(-300);

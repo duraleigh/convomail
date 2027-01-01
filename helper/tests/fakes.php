@@ -189,7 +189,10 @@ final class FakeGoogle implements \Precis\Http
                 $in = array_values(array_filter($this->calendars[rawurldecode($m[1])]['events'] ?? [], static function (array $e) use ($from, $to): bool {
                     $start = strtotime((string) ($e['start']['dateTime'] ?? $e['start']['date'] ?? ''));
                     $end = strtotime((string) ($e['end']['dateTime'] ?? $e['end']['date'] ?? '')) ?: $start + 1;
-                    return $start < $to && $end > $from;
+                    // As Google does, an all-day event is matched loosely: the
+                    // day before or after the one asked for can come back too.
+                    $loose = isset($e['start']['date']) ? 86400 : 0;
+                    return $start < $to + $loose && $end > $from - $loose;
                 }));
                 return $json(['items' => $in]);
             }

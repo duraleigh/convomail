@@ -382,7 +382,11 @@ final class Google
      * they have ticked in Google Calendar, as the Schedule card reads them.
      * A cancelled event is left out.
      *
-     * \return list<array{uid: string, title: string, start: int, end: ?int, allDay: bool, where: string}>
+     * An all-day event also carries its dates as Google gives them ('day',
+     * and 'until', the day after the last): they belong to no time zone, so
+     * the moments beside them are only rough.
+     *
+     * \return list<array{uid: string, title: string, start: int, end: ?int, allDay: bool, where: string, day?: string, until?: string}>
      */
     public function calendarDay(int $accountId, int $from, int $to): array
     {
@@ -420,7 +424,12 @@ final class Google
                         continue;
                     }
                     $title = trim((string) ($e['summary'] ?? ''));
-                    $out[] = [
+                    $dates = [];
+                    if (is_string($e['start']['date'] ?? null)) {
+                        $dates['day'] = $e['start']['date'];
+                        $dates['until'] = is_string($e['end']['date'] ?? null) ? $e['end']['date'] : gmdate('Y-m-d', strtotime($e['start']['date'] . ' +1 day') ?: 0);
+                    }
+                    $out[] = $dates + [
                         'uid' => (string) ($e['iCalUID'] ?? ($e['id'] ?? '')),
                         'title' => $title === '' ? '(No title)' : mb_substr($title, 0, 200),
                         'start' => $start,

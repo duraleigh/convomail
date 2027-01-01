@@ -140,6 +140,10 @@ final class Tv
             }
             $this->store->set('tv.schedule', (string) json_encode(['day' => $midnight, 'at' => $now, 'events' => $events], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
         }
+        // Only what falls on today, whatever Google sent: it answers loosely,
+        // and the day before can come back with today's. An all-day event goes
+        // by its dates, read as the owner's own days (never as world time).
+        $today = gmdate('Y-m-d', $midnight + $zone * 60);
         $out = [];
         foreach ($events as $e) {
             if (!is_array($e)) {
@@ -147,6 +151,17 @@ final class Tv
             }
             $allDay = ($e['allDay'] ?? false) === true;
             $end = isset($e['end']) ? (int) $e['end'] : null;
+            $start = (int) ($e['start'] ?? 0);
+            if ($allDay) {
+                // Kept from before the dates were: the moment is that date's midnight in world time.
+                $day = is_string($e['day'] ?? null) ? $e['day'] : gmdate('Y-m-d', $start);
+                $until = is_string($e['until'] ?? null) ? $e['until'] : ($end !== null && $end > $start ? gmdate('Y-m-d', $end) : gmdate('Y-m-d', $start + 86400));
+                if (!($day <= $today && $today < $until)) {
+                    continue;
+                }
+            } elseif ($start >= $midnight + 86400 || max($end ?? $start, $start + 1) <= $midnight) {
+                continue;
+            }
             $out[] = ['title' => (string) ($e['title'] ?? ''), 'start' => (int) ($e['start'] ?? 0), 'end' => $end, 'allDay' => $allDay, 'where' => (string) ($e['where'] ?? ''), 'over' => !$allDay && ($end ?? (int) ($e['start'] ?? 0)) <= $now];
         }
         usort($out, static fn (array $a, array $b): int => [$a['allDay'] ? 0 : 1, $a['start'], $a['title']] <=> [$b['allDay'] ? 0 : 1, $b['start'], $b['title']]);
